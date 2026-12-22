@@ -77,4 +77,13 @@ $('towerForm').addEventListener('submit',async e=>{
 });
 if(supabase){supabase.auth.getSession().then(async({data})=>{showApp(data.session?.user||null);if(data.session)await loadRows();});}
 else { $('session').textContent='Configuração pendente: inserir credenciais no config.js'; }
-if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));// Identificação do administrador
+const ADMIN_EMAIL = "negaofabricio1@gmail.com";
+
+async function verificarAdministrador() {
+  const { data: { user }, error } = await supabase.auth.getUser();
+
+  if (error || !user) return false;
+
+  return user.app_metadata?.role === "admin";
+}
