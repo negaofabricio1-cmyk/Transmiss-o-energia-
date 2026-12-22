@@ -1,0 +1,15 @@
+SANTANA TRANSMISSORA DE ENERGIA — protótipo PWA
+
+1) Abra config.js e substitua:
+   COLE_AQUI_SUA_PROJECT_URL pela Project URL do Supabase.
+   COLE_AQUI_SUA_PUBLISHABLE_KEY pela Publishable key.
+2) Não coloque service_role, secret key ou senha do banco no aplicativo.
+3) Publique os arquivos em um host HTTPS (por exemplo, Vercel ou Netlify).
+4) Abra o endereço HTTPS no Android e use "Adicionar à tela inicial".
+
+IMPORTANTE:
+- Este protótipo usa as tabelas public.linhas_transmissao e public.estruturas criadas no SQL anterior.
+- O login usa Supabase Auth por e-mail e senha.
+- O usuário autenticado só conseguirá ler/gravar se as políticas RLS estiverem corretas.
+- Antes de uso operacional, valide as políticas RLS, os dados, a segurança e o comportamento com um desenvolvedor.
+- O GPS requer permissão do navegador e HTTPS.
