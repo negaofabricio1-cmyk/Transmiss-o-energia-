@@ -28,7 +28,7 @@ data.forEach(r=>{
 
   div.addEventListener('click',()=>{
     alert(
-      `FICHA DA ESTRUTURA\n\n`+
+      `FICHA DA ESTRUTURA\n\n`+});
       `Número: ${r.numero}\n`+
       `Linha: ${r.linhas_transmissao?.nome||'Não identificada'}\n`+
       `Tensão: ${r.linhas_transmissao?.tensao_kv||''} kV\n`+
@@ -44,7 +44,7 @@ data.forEach(r=>{
 $('loginBtn')
 div.addEventListener('click',()=>{
   alert(
-    `FICHA DA ESTRUTURA\n\n`+ });
+    `FICHA DA ESTRUTURA\n\n`+});
     `Número: ${r.numero}\n`+
     `Linha: ${r.linhas_transmissao?.nome||'Não identificada'}\n`+
     `Tensão: ${r.linhas_transmissao?.tensao_kv||''} kV\n`+
