@@ -1,14 +1,8 @@
+
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import {
-  SUPABASE_URL,
-  SUPABASE_PUBLISHABLE_KEY
-} from './config.js';
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js';
 
-const supabase = createClient(
-  SUPABASE_URL,
-  SUPABASE_PUBLISHABLE_KEY
-);
-
+const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const BUCKET = 'fotos-estruturas';
 
 const $ = id => document.getElementById(id);
@@ -18,10 +12,10 @@ let administrador = false;
 let estruturaSelecionada = null;
 
 function mensagem(id, texto, erro = false) {
-  const elemento = $(id);
-  if (!elemento) return;
-  elemento.textContent = texto;
-  elemento.style.color = erro ? '#c62828' : '#167a42';
+  const el = $(id);
+  if (!el) return;
+  el.textContent = texto;
+  el.style.color = erro ? '#c62828' : '#167a42';
 }
 
 function elemento(tag, texto = '') {
@@ -37,7 +31,6 @@ function mostrarAplicativo(usuario) {
   $('login').hidden = true;
   $('app').hidden = false;
   $('detailPanel').hidden = true;
-
   $('session').textContent = administrador
     ? 'Administrador conectado'
     : 'Usuário conectado';
@@ -52,7 +45,6 @@ function mostrarLogin() {
   usuarioAtual = null;
   administrador = false;
   estruturaSelecionada = null;
-
   $('login').hidden = false;
   $('app').hidden = true;
   $('detailPanel').hidden = true;
@@ -65,28 +57,19 @@ async function carregarEstruturas() {
   const { data, error } = await supabase
     .from('estruturas')
     .select(`
-      id,
-      numero,
-      tipo,
-      latitude,
-      longitude,
-      linha_id,
-      linhas_transmissao (
-        nome,
-        tensao_kv
-      )
+      id, numero, tipo, latitude, longitude, linha_id,
+      linhas_transmissao(nome, tensao_kv)
     `)
     .order('numero');
 
   if (error) {
-    $('records').textContent =
-      'Erro ao consultar estruturas: ' + error.message;
+    $('records').textContent = 'Erro: ' + error.message;
     return;
   }
 
   $('records').replaceChildren();
 
-  if (!data || data.length === 0) {
+  if (!data?.length) {
     $('records').textContent = 'Nenhuma estrutura cadastrada.';
     return;
   }
@@ -95,6 +78,10 @@ async function carregarEstruturas() {
     const card = elemento('div');
     card.className = 'record';
     card.style.cursor = 'pointer';
+    card.style.padding = '15px';
+    card.style.marginBottom = '12px';
+    card.setAttribute('role', 'button');
+    card.setAttribute('tabindex', '0');
 
     const titulo = elemento(
       'b',
@@ -113,7 +100,21 @@ async function carregarEstruturas() {
 
     const abrir = elemento('button', 'Abrir ficha da estrutura');
     abrir.type = 'button';
-    abrir.addEventListener('click', () => abrirFicha(registro));
+
+    const executarAbertura = () => abrirFicha(registro);
+
+    card.addEventListener('click', executarAbertura);
+    card.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        executarAbertura();
+      }
+    });
+
+    abrir.addEventListener('click', event => {
+      event.stopPropagation();
+      executarAbertura();
+    });
 
     card.append(titulo, linha, gps, abrir);
     $('records').append(card);
@@ -121,38 +122,41 @@ async function carregarEstruturas() {
 }
 
 async function abrirFicha(registro) {
-  estruturaSelecionada = registro;
+  try {
+    estruturaSelecionada = registro;
 
-  $('detailPanel').hidden = false;
-  $('detailInfo').replaceChildren();
+    $('detailPanel').hidden = false;
+    $('detailInfo').replaceChildren();
 
-  const linha = registro.linhas_transmissao?.nome ||
-    'Linha não identificada';
+    const dados = [
+      `Número: ${registro.numero}`,
+      `Linha: ${registro.linhas_transmissao?.nome || 'Não identificada'}`,
+      `Tensão: ${registro.linhas_transmissao?.tensao_kv || 'Não informada'} kV`,
+      `Tipo: ${registro.tipo}`,
+      `Latitude: ${registro.latitude}`,
+      `Longitude: ${registro.longitude}`
+    ];
 
-  const dados = [
-    `Número: ${registro.numero}`,
-    `Linha: ${linha}`,
-    `Tipo: ${registro.tipo}`,
-    `Latitude: ${registro.latitude}`,
-    `Longitude: ${registro.longitude}`
-  ];
+    dados.forEach(item => {
+      $('detailInfo').append(elemento('p', item));
+    });
 
-  dados.forEach(item => {
-    const p = elemento('p', item);
-    $('detailInfo').append(p);
-  });
+    $('mapBtn').onclick = () => {
+      const url = `https://www.google.com/maps?q=${registro.latitude},${registro.longitude}`;
+      window.open(url, '_blank');
+    };
 
-  $('mapBtn').onclick = () => {
-    const url = `https://www.google.com/maps?q=${registro.latitude},${registro.longitude}`;
-    window.open(url, '_blank');
-  };
+    $('photoGallery').textContent = 'Preparando fotografias...';
 
-  await carregarFotos(registro.id);
+    $('detailPanel').scrollIntoView({
+      behavior: 'smooth',
+      block: 'start'
+    });
 
-  $('detailPanel').scrollIntoView({
-    behavior: 'smooth',
-    block: 'start'
-  });
+    await carregarFotos(registro.id);
+  } catch (error) {
+    alert('Erro ao abrir ficha: ' + error.message);
+  }
 }
 
 async function carregarFotos(estruturaId) {
@@ -177,22 +181,21 @@ async function carregarFotos(estruturaId) {
 
   galeria.replaceChildren();
 
-  if (!data || data.length === 0) {
+  if (!data?.length) {
     galeria.textContent = 'Nenhuma fotografia cadastrada.';
     return;
   }
 
   for (const foto of data) {
-    const { data: imagem, error: erroImagem } = await supabase
-      .storage
-      .from(BUCKET)
-      .createSignedUrl(foto.caminho_arquivo, 3600);
-
     const card = elemento('div');
     card.className = 'record';
 
+    const { data: imagem, error: erroImagem } = await supabase
+      .storage.from(BUCKET)
+      .createSignedUrl(foto.caminho_arquivo, 3600);
+
     if (erroImagem) {
-      card.append(elemento('p', 'Não foi possível abrir esta fotografia.'));
+      card.append(elemento('p', 'Não foi possível abrir a fotografia.'));
     } else {
       const img = document.createElement('img');
       img.src = imagem.signedUrl;
@@ -200,20 +203,14 @@ async function carregarFotos(estruturaId) {
       img.style.width = '100%';
       img.style.maxWidth = '450px';
       img.style.borderRadius = '8px';
-      img.style.display = 'block';
-      img.style.marginBottom = '10px';
       card.append(img);
     }
 
-    card.append(
-      elemento('b', foto.nome_arquivo || 'Fotografia'),
-      elemento(
-        'small',
-        foto.criado_em
-          ? new Date(foto.criado_em).toLocaleString('pt-BR')
-          : ''
-      )
-    );
+    card.append(elemento('b', foto.nome_arquivo || 'Fotografia'));
+    card.append(elemento(
+      'small',
+      foto.criado_em ? new Date(foto.criado_em).toLocaleString('pt-BR') : ''
+    ));
 
     const excluir = elemento('button', 'Excluir fotografia');
     excluir.type = 'button';
@@ -225,8 +222,7 @@ async function carregarFotos(estruturaId) {
       excluir.disabled = true;
 
       const { error: erroArquivo } = await supabase
-        .storage
-        .from(BUCKET)
+        .storage.from(BUCKET)
         .remove([foto.caminho_arquivo]);
 
       if (erroArquivo) {
@@ -241,12 +237,7 @@ async function carregarFotos(estruturaId) {
         .eq('id', foto.id);
 
       if (erroBanco) {
-        mensagem(
-          'photoMsg',
-          'Arquivo excluído, mas houve erro ao atualizar o cadastro: ' +
-            erroBanco.message,
-          true
-        );
+        mensagem('photoMsg', erroBanco.message, true);
         excluir.disabled = false;
         return;
       }
@@ -265,7 +256,7 @@ $('loginBtn').addEventListener('click', async () => {
   const password = $('password').value;
 
   if (!email || !password) {
-    mensagem('loginMsg', 'Informe o e-mail e a senha.', true);
+    mensagem('loginMsg', 'Informe e-mail e senha.', true);
     return;
   }
 
@@ -309,7 +300,7 @@ $('backBtn').addEventListener('click', () => {
 
 $('gpsBtn').addEventListener('click', () => {
   if (!navigator.geolocation) {
-    mensagem('formMsg', 'GPS não disponível neste navegador.', true);
+    mensagem('formMsg', 'GPS não disponível.', true);
     return;
   }
 
@@ -321,17 +312,8 @@ $('gpsBtn').addEventListener('click', () => {
       $('lon').value = position.coords.longitude;
       mensagem('formMsg', 'Localização obtida com sucesso.');
     },
-    error => {
-      mensagem(
-        'formMsg',
-        'Não foi possível obter o GPS: ' + error.message,
-        true
-      );
-    },
-    {
-      enableHighAccuracy: true,
-      timeout: 20000
-    }
+    error => mensagem('formMsg', 'Erro no GPS: ' + error.message, true),
+    { enableHighAccuracy: true, timeout: 20000 }
   );
 });
 
@@ -351,25 +333,19 @@ $('towerForm').addEventListener('submit', async event => {
       .single();
 
     if (erroLinha || !linha) {
-      mensagem(
-        'formMsg',
-        'Linha não encontrada no banco de dados. Confira o nome da linha.',
-        true
-      );
+      mensagem('formMsg', 'Linha não encontrada: confira o nome.', true);
       return;
     }
 
-    const estrutura = {
-      numero: $('numero').value.trim(),
-      linha_id: linha.id,
-      tipo: $('tipo').value,
-      latitude: Number($('lat').value),
-      longitude: Number($('lon').value)
-    };
-
     const { error } = await supabase
       .from('estruturas')
-      .insert(estrutura);
+      .insert({
+        numero: $('numero').value.trim(),
+        linha_id: linha.id,
+        tipo: $('tipo').value,
+        latitude: Number($('lat').value),
+        longitude: Number($('lon').value)
+      });
 
     if (error) {
       mensagem('formMsg', 'Erro ao salvar: ' + error.message, true);
@@ -379,9 +355,7 @@ $('towerForm').addEventListener('submit', async event => {
     mensagem('formMsg', 'Estrutura cadastrada com sucesso!');
     $('towerForm').reset();
     $('linha').value = nomeLinha;
-
     await carregarEstruturas();
-
   } finally {
     if (botao) botao.disabled = false;
   }
@@ -395,34 +369,25 @@ $('uploadPhotoBtn').addEventListener('click', async () => {
 
   const arquivos = Array.from($('photoInput').files || []);
 
-  if (arquivos.length === 0) {
-    mensagem('photoMsg', 'Selecione pelo menos uma fotografia.', true);
+  if (!arquivos.length) {
+    mensagem('photoMsg', 'Selecione fotografias.', true);
     return;
   }
 
   const botao = $('uploadPhotoBtn');
   botao.disabled = true;
-
   let enviados = 0;
 
   try {
     for (const arquivo of arquivos) {
-      if (!arquivo.type.startsWith('image/')) {
-        mensagem(
-          'photoMsg',
-          `Arquivo ignorado: ${arquivo.name} não é uma imagem.`,
-          true
-        );
-        continue;
-      }
+      if (!arquivo.type.startsWith('image/')) continue;
 
       const nomeSeguro = arquivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
       const caminho =
         `estruturas/${estruturaSelecionada.id}/${Date.now()}-${nomeSeguro}`;
 
       const { error: erroUpload } = await supabase
-        .storage
-        .from(BUCKET)
+        .storage.from(BUCKET)
         .upload(caminho, arquivo, {
           contentType: arquivo.type,
           upsert: false
@@ -453,14 +418,10 @@ $('uploadPhotoBtn').addEventListener('click', async () => {
     $('photoInput').value = '';
 
     if (enviados > 0) {
-      mensagem(
-        'photoMsg',
-        `${enviados} fotografia(s) enviada(s) com sucesso.`
-      );
+      mensagem('photoMsg', `${enviados} fotografia(s) enviada(s).`);
     }
 
     await carregarFotos(estruturaSelecionada.id);
-
   } finally {
     botao.disabled = false;
   }
@@ -492,4 +453,3 @@ if ('serviceWorker' in navigator) {
     });
   });
 }
-
