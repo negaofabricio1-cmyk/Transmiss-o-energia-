@@ -12,7 +12,34 @@ async function loadRows(){
   if(error){$('records').textContent=`Erro ao consultar: ${error.message}`;return;}
   $('records').innerHTML='';
   if(!data?.length){$('records').textContent='Nenhuma estrutura encontrada.';return;}
-  data.forEach(r=>{const div=document.createElement('div');div.className='record';const b=document.createElement('b');b.textContent=`Estrutura ${r.numero} • ${r.tipo}`;const small=document.createElement('small');small.textContent=`${r.linhas_transmissao?.nome||'Linha não identificada'} • ${r.linhas_transmissao?.tensao_kv||''} kV\nGPS: ${r.latitude}, ${r.longitude}`;div.append(b,small);$('records').append(div);});
+  
+data.forEach(r=>{
+  const div=document.createElement('div');
+  div.className='record';
+  div.style.cursor='pointer';
+
+  const b=document.createElement('b');
+  b.textContent=`Estrutura ${r.numero} • ${r.tipo}`;
+
+  const small=document.createElement('small');
+  small.textContent=`${r.linhas_transmissao?.nome||'Linha não identificada'} • ${r.linhas_transmissao?.tensao_kv||''} kV\nGPS: ${r.latitude}, ${r.longitude}`;
+
+  div.append(b,small);
+
+  div.addEventListener('click',()=>{
+    alert(
+      `FICHA DA ESTRUTURA\n\n`+
+      `Número: ${r.numero}\n`+
+      `Linha: ${r.linhas_transmissao?.nome||'Não identificada'}\n`+
+      `Tensão: ${r.linhas_transmissao?.tensao_kv||''} kV\n`+
+      `Tipo: ${r.tipo}\n`+
+      `Latitude: ${r.latitude}\n`+
+      `Longitude: ${r.longitude}`
+    );
+  });
+
+  $('records').append(div);
+});
 }
 $('loginBtn').addEventListener('click',async()=>{
  if(!supabase){message('loginMsg','Configure a URL e a Publishable key no arquivo config.js antes de publicar.');return;}
