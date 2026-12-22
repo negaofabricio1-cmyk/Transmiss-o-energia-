@@ -41,9 +41,23 @@ data.forEach(r=>{
   $('records').append(div);
 });
 }
-$('loginBtn').addEventListener('click',async()=>{
- if(!supabase){message('loginMsg','Configure a URL e a Publishable key no arquivo config.js antes de publicar.');return;}
- const {data,error}=await supabase.auth.signInWithPassword({email:$('email').value,password:$('password').value});
+$('loginBtn')
+div.addEventListener('click',()=>{
+  alert(
+    `FICHA DA ESTRUTURA\n\n`+
+    `Número: ${r.numero}\n`+
+    `Linha: ${r.linhas_transmissao?.nome||'Não identificada'}\n`+
+    `Tensão: ${r.linhas_transmissao?.tensao_kv||''} kV\n`+
+    `Tipo: ${r.tipo}\n`+
+    `Latitude: ${r.latitude}\n`+
+    `Longitude: ${r.longitude}`
+  );
+
+  if(confirm('Deseja abrir a localização desta estrutura no Google Maps?')){
+    window.open(`https://www.google.com/maps?q=${r.latitude},${r.longitude}`,'_blank');
+  }
+});
+
  if(error){message('loginMsg',error.message);return;} showApp(data.user); await loadRows();
 });
 $('logoutBtn').addEventListener('click',async()=>{await supabase.auth.signOut();showApp(null);});
