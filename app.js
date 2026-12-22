@@ -4,7 +4,12 @@ const $ = id => document.getElementById(id);
 const configured = SUPABASE_URL.startsWith('https://') && !SUPABASE_URL.includes('COLE_AQUI') && !SUPABASE_PUBLISHABLE_KEY.includes('COLE_AQUI');
 let supabase = configured ? createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY) : null;console.log('Supabase configurado:', configured);
 function message(id, text, ok=false){ const el=$(id); el.textContent=text; el.style.color=ok?'#176b4b':'#a12e2e'; }
-function showApp(user){ $('login').hidden=!!user; $('app').hidden=!user; $('session').textContent=user?`Conectado: ${user.email}`:'Não conectado'; }
+function showApp(user){
+  $('login').hidden=!!user;
+  $('app').hidden=!user;
+  $('session').textContent=user
+    ? `Conectado: ${user.email} • ${user.app_metadata?.role === 'admin' ? 'ADMINISTRADOR' : 'USUÁRIO'}`
+    : 'Não conectado';}
 async function loadRows(){
   if(!supabase) return;
   $('records').textContent='Carregando...';
