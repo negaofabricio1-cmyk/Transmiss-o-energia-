@@ -5,13 +5,19 @@ import {
   SUPABASE_PUBLISHABLE_KEY
 } from './config.js';
 
-const supabase = createClient(
-  SUPABASE_URL,
-  SUPABASE_PUBLISHABLE_KEY
-);
+const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
 const BUCKET = 'fotos-estruturas';
 const $ = id => document.getElementById(id);
+
+const CATEGORIAS = [
+  'Acesso',
+  'Aterramento',
+  'Fundação',
+  'Estrutura',
+  'Cabos',
+  'Acessórios'
+];
 
 let usuarioAtual = null;
 let administrador = false;
@@ -31,7 +37,6 @@ function elemento(tag, texto = '') {
   return el;
 }
 
-// Cria um link seguro para abrir a fotografia em outra aba.
 function criarLinkFoto(url, nome, imagem = null) {
   const link = document.createElement('a');
   link.href = url;
@@ -55,6 +60,14 @@ function criarLinkFoto(url, nome, imagem = null) {
   }
 
   return { link };
+}
+
+function dataLocalISO() {
+  const agora = new Date();
+  const ano = agora.getFullYear();
+  const mes = String(agora.getMonth() + 1).padStart(2, '0');
+  const dia = String(agora.getDate()).padStart(2, '0');
+  return `${ano}-${mes}-${dia}`;
 }
 
 function mostrarAplicativo(usuario) {
@@ -119,34 +132,24 @@ async function carregarEstruturas() {
     card.style.padding = '15px';
     card.style.marginBottom = '12px';
 
-    const titulo = elemento(
-      'b',
-      `Estrutura ${registro.numero} • ${registro.tipo}`
-    );
-
-    const linha = elemento(
-      'small',
-      registro.linhas_transmissao?.nome || 'Linha não identificada'
-    );
-
-    const gps = elemento(
-      'small',
-      `GPS: ${registro.latitude}, ${registro.longitude}`
+    card.append(
+      elemento('b', `Estrutura ${registro.numero} • ${registro.tipo}`),
+      elemento('small', registro.linhas_transmissao?.nome || 'Linha não identificada'),
+      elemento('small', `GPS: ${registro.latitude}, ${registro.longitude}`)
     );
 
     const abrir = elemento('button', 'Abrir ficha da estrutura');
     abrir.type = 'button';
 
-    const executarAbertura = () => abrirFicha(registro);
-
-    card.addEventListener('click', executarAbertura);
+    const executar = () => abrirFicha(registro);
+    card.addEventListener('click', executar);
 
     abrir.addEventListener('click', event => {
       event.stopPropagation();
-      executarAbertura();
+      executar();
     });
 
-    card.append(titulo, linha, gps, abrir);
+    card.append(abrir);
     $('records').append(card);
   });
 }
@@ -155,38 +158,27 @@ async function abrirFicha(registro) {
   try {
     estruturaSelecionada = registro;
     inspecaoEditando = null;
-
     $('detailPanel').hidden = false;
     $('detailInfo').replaceChildren();
 
-    const dados = [
+    [
       `Número: ${registro.numero}`,
       `Linha: ${registro.linhas_transmissao?.nome || 'Não identificada'}`,
       `Tensão: ${registro.linhas_transmissao?.tensao_kv || 'Não informada'} kV`,
       `Tipo: ${registro.tipo}`,
       `Latitude: ${registro.latitude}`,
       `Longitude: ${registro.longitude}`
-    ];
-
-    dados.forEach(item => {
-      $('detailInfo').append(elemento('p', item));
-    });
+    ].forEach(item => $('detailInfo').append(elemento('p', item)));
 
     $('mapBtn').onclick = () => {
-      const url =
-        `https://www.google.com/maps?q=${registro.latitude},${registro.longitude}`;
+      const url = `https://www.google.com/maps?q=${registro.latitude},${registro.longitude}`;
       window.open(url, '_blank');
     };
 
     $('photoGallery').textContent = 'Preparando fotografias...';
-
-    $('detailPanel').scrollIntoView({
-      behavior: 'smooth',
-      block: 'start'
-    });
+    $('detailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 
     limparFormularioInspecao();
-
     await carregarFotos(registro.id);
 
     if (administrador) {
@@ -202,8 +194,7 @@ async function carregarFotos(estruturaId) {
   galeria.textContent = 'Carregando fotografias...';
 
   if (!administrador) {
-    galeria.textContent =
-      'Acesso às fotografias restrito ao administrador.';
+    galeria.textContent = 'Acesso às fotografias restrito ao administrador.';
     return;
   }
 
@@ -214,8 +205,7 @@ async function carregarFotos(estruturaId) {
     .order('criado_em', { ascending: false });
 
   if (error) {
-    galeria.textContent =
-      'Erro ao consultar fotografias: ' + error.message;
+    galeria.textContent = 'Erro ao consultar fotografias: ' + error.message;
     return;
   }
 
@@ -244,20 +234,13 @@ async function carregarFotos(estruturaId) {
       img.style.maxWidth = '450px';
       img.style.borderRadius = '8px';
 
-      const links = criarLinkFoto(
-        imagem.signedUrl,
-        foto.nome_arquivo || 'Abrir fotografia',
-        img
-      );
-
+      const links = criarLinkFoto(imagem.signedUrl, foto.nome_arquivo, img);
       card.append(links.linkImagem, links.link);
     }
 
     card.append(elemento(
       'small',
-      foto.criado_em
-        ? new Date(foto.criado_em).toLocaleString('pt-BR')
-        : ''
+      foto.criado_em ? new Date(foto.criado_em).toLocaleString('pt-BR') : ''
     ));
 
     const excluir = elemento('button', 'Excluir fotografia');
@@ -299,13 +282,51 @@ async function carregarFotos(estruturaId) {
   }
 }
 
-function dataLocalISO() {
-  const agora = new Date();
-  const ano = agora.getFullYear();
-  const mes = String(agora.getMonth() + 1).padStart(2, '0');
-  const dia = String(agora.getDate()).padStart(2, '0');
+/* FORMULÁRIO DAS SEIS CATEGORIAS */
 
-  return `${ano}-${mes}-${dia}`;
+function criarCamposCategorias() {
+  const container = $('categoryFields');
+  if (!container || container.dataset.criado === 'sim') return;
+
+  container.replaceChildren();
+
+  CATEGORIAS.forEach((categoria, indice) => {
+    const numero = indice + 1;
+    const bloco = elemento('section');
+    bloco.className = 'category-card';
+
+    const titulo = elemento('h3', categoria);
+    const labelCondicao = elemento('label', 'Condição');
+    const condicao = document.createElement('select');
+    condicao.id = `cat${numero}Condition`;
+    condicao.innerHTML = `
+      <option value="">Selecione a condição</option>
+      <option value="Boa">Boa</option>
+      <option value="Regular">Regular</option>
+      <option value="Ruim">Ruim</option>
+      <option value="Crítica">Crítica</option>
+    `;
+    labelCondicao.append(condicao);
+
+    const labelDescricao = elemento('label', 'Descrição');
+    const descricao = document.createElement('textarea');
+    descricao.id = `cat${numero}Description`;
+    descricao.rows = 3;
+    descricao.placeholder = `Descreva a situação de ${categoria.toLowerCase()}...`;
+    labelDescricao.append(descricao);
+
+    const labelAnomalia = elemento('label', 'Anomalia identificada');
+    const anomalia = document.createElement('textarea');
+    anomalia.id = `cat${numero}Anomaly`;
+    anomalia.rows = 2;
+    anomalia.placeholder = 'Informe a anomalia ou deixe em branco se não houver.';
+    labelAnomalia.append(anomalia);
+
+    bloco.append(titulo, labelCondicao, labelDescricao, labelAnomalia);
+    container.append(bloco);
+  });
+
+  container.dataset.criado = 'sim';
 }
 
 function limparFormularioInspecao() {
@@ -315,15 +336,69 @@ function limparFormularioInspecao() {
   $('inspectionFormTitle').textContent = 'Nova inspeção';
   $('saveInspectionBtn').textContent = 'Salvar inspeção';
   $('cancelInspectionBtn').hidden = true;
+
+  CATEGORIAS.forEach((categoria, indice) => {
+    const n = indice + 1;
+    $(`cat${n}Condition`).value = '';
+    $(`cat${n}Description`).value = '';
+    $(`cat${n}Anomaly`).value = '';
+  });
+
   mensagem('inspectionMsg', '');
 }
 
+function lerItensFormulario() {
+  return CATEGORIAS.map((categoria, indice) => {
+    const n = indice + 1;
+    return {
+      categoria,
+      condicao: $(`cat${n}Condition`).value || null,
+      descricao: $(`cat${n}Description`).value.trim() || null,
+      anomalia: $(`cat${n}Anomaly`).value.trim() || null
+    };
+  });
+}
+
+async function carregarItensInspecao(inspecaoId) {
+  const { data, error } = await supabase
+    .from('itens_inspecao')
+    .select('id, categoria, condicao, descricao, anomalia')
+    .eq('inspecao_id', inspecaoId);
+
+  if (error) throw error;
+  return data || [];
+}
+
+function preencherItensFormulario(itens) {
+  CATEGORIAS.forEach((categoria, indice) => {
+    const n = indice + 1;
+    const item = itens.find(registro => registro.categoria === categoria);
+
+    $(`cat${n}Condition`).value = item?.condicao || '';
+    $(`cat${n}Description`).value = item?.descricao || '';
+    $(`cat${n}Anomaly`).value = item?.anomalia || '';
+  });
+}
+
+async function salvarItensInspecao(inspecaoId) {
+  const itens = lerItensFormulario().map(item => ({
+    ...item,
+    inspecao_id: inspecaoId
+  }));
+
+  const { error } = await supabase
+    .from('itens_inspecao')
+    .upsert(itens, { onConflict: 'inspecao_id,categoria' });
+
+  if (error) throw error;
+}
+
 async function carregarFotosInspecao(inspecaoId, galeria) {
-  galeria.textContent = 'Carregando fotos da inspeção...';
+  galeria.textContent = 'Carregando fotografias...';
 
   const { data, error } = await supabase
     .from('fotos_inspecoes')
-    .select('id, nome_arquivo, caminho_arquivo, criado_em')
+    .select('id, nome_arquivo, caminho_arquivo, criado_em, categoria')
     .eq('inspecao_id', inspecaoId)
     .order('criado_em', { ascending: false });
 
@@ -339,81 +414,90 @@ async function carregarFotosInspecao(inspecaoId, galeria) {
     return;
   }
 
-  for (const foto of data) {
-    const item = elemento('div');
-    item.style.marginTop = '10px';
+  const grupos = [
+    { nome: 'Fotos gerais da inspeção', fotos: data.filter(f => !f.categoria) },
+    ...CATEGORIAS.map(nome => ({
+      nome,
+      fotos: data.filter(f => f.categoria === nome)
+    }))
+  ];
 
-    const { data: imagem, error: erroImagem } = await supabase
-      .storage.from(BUCKET)
-      .createSignedUrl(foto.caminho_arquivo, 3600);
+  for (const grupo of grupos) {
+    if (!grupo.fotos.length) continue;
 
-    if (erroImagem) {
-      item.append(elemento('p', 'Não foi possível abrir a fotografia.'));
-    } else {
-      const img = document.createElement('img');
-      img.src = imagem.signedUrl;
-      img.alt = foto.nome_arquivo || 'Foto da inspeção';
-      img.style.width = '100%';
-      img.style.maxWidth = '450px';
-      img.style.borderRadius = '8px';
-      img.style.display = 'block';
+    galeria.append(elemento('h4', grupo.nome));
 
-      const links = criarLinkFoto(
-        imagem.signedUrl,
-        foto.nome_arquivo || 'Abrir fotografia',
-        img
-      );
+    for (const foto of grupo.fotos) {
+      const item = elemento('div');
+      item.style.marginTop = '10px';
 
-      item.append(links.linkImagem, links.link);
-    }
-
-    const excluir = elemento('button', 'Excluir foto da inspeção');
-    excluir.type = 'button';
-    excluir.className = 'danger';
-
-    excluir.addEventListener('click', async () => {
-      if (!confirm('Deseja excluir esta foto da inspeção?')) return;
-
-      excluir.disabled = true;
-
-      const { error: erroArquivo } = await supabase
+      const { data: imagem, error: erroImagem } = await supabase
         .storage.from(BUCKET)
-        .remove([foto.caminho_arquivo]);
+        .createSignedUrl(foto.caminho_arquivo, 3600);
 
-      if (erroArquivo) {
-        mensagem('inspectionMsg', erroArquivo.message, true);
-        excluir.disabled = false;
-        return;
+      if (erroImagem) {
+        item.append(elemento('p', 'Não foi possível abrir a fotografia.'));
+      } else {
+        const img = document.createElement('img');
+        img.src = imagem.signedUrl;
+        img.alt = foto.nome_arquivo || 'Foto da inspeção';
+        img.style.width = '100%';
+        img.style.maxWidth = '450px';
+        img.style.borderRadius = '8px';
+        img.style.display = 'block';
+
+        const links = criarLinkFoto(imagem.signedUrl, foto.nome_arquivo, img);
+        item.append(links.linkImagem, links.link);
       }
 
-      const { error: erroBanco } = await supabase
-        .from('fotos_inspecoes')
-        .delete()
-        .eq('id', foto.id);
+      const excluir = elemento('button', 'Excluir foto da inspeção');
+      excluir.type = 'button';
+      excluir.className = 'danger';
 
-      if (erroBanco) {
-        mensagem('inspectionMsg', erroBanco.message, true);
-        excluir.disabled = false;
-        return;
-      }
+      excluir.addEventListener('click', async () => {
+        if (!confirm('Deseja excluir esta foto da inspeção?')) return;
 
-      mensagem('inspectionMsg', 'Foto excluída da inspeção.');
-      await carregarFotosInspecao(inspecaoId, galeria);
-    });
+        excluir.disabled = true;
 
-    item.append(excluir);
-    galeria.append(item);
+        const { error: erroArquivo } = await supabase
+          .storage.from(BUCKET)
+          .remove([foto.caminho_arquivo]);
+
+        if (erroArquivo) {
+          mensagem('inspectionMsg', erroArquivo.message, true);
+          excluir.disabled = false;
+          return;
+        }
+
+        const { error: erroBanco } = await supabase
+          .from('fotos_inspecoes')
+          .delete()
+          .eq('id', foto.id);
+
+        if (erroBanco) {
+          mensagem('inspectionMsg', erroBanco.message, true);
+          excluir.disabled = false;
+          return;
+        }
+
+        mensagem('inspectionMsg', 'Foto excluída da inspeção.');
+        await carregarFotosInspecao(inspecaoId, galeria);
+      });
+
+      item.append(excluir);
+      galeria.append(item);
+    }
   }
 }
 
-async function enviarFotosInspecao(inspecao, arquivos, botao, mensagemLocal) {
+async function enviarFotosInspecao(inspecao, categoria, arquivos, botao, status) {
   if (!administrador || !estruturaSelecionada) {
     mensagem('inspectionMsg', 'Acesso não autorizado.', true);
     return;
   }
 
   if (!arquivos.length) {
-    mensagem('inspectionMsg', 'Selecione pelo menos uma fotografia.', true);
+    status.textContent = 'Selecione pelo menos uma fotografia.';
     return;
   }
 
@@ -428,11 +512,9 @@ async function enviarFotosInspecao(inspecao, arquivos, botao, mensagemLocal) {
         continue;
       }
 
-      const nomeSeguro =
-        arquivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-
+      const nomeSeguro = arquivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
       const caminho =
-        `inspecoes/${inspecao.id}/${Date.now()}-${nomeSeguro}`;
+        `inspecoes/${inspecao.id}/${categoria}/${Date.now()}-${nomeSeguro}`;
 
       const { error: erroUpload } = await supabase
         .storage.from(BUCKET)
@@ -443,7 +525,7 @@ async function enviarFotosInspecao(inspecao, arquivos, botao, mensagemLocal) {
 
       if (erroUpload) {
         falhas++;
-        mensagemLocal.textContent = erroUpload.message;
+        status.textContent = erroUpload.message;
         continue;
       }
 
@@ -451,6 +533,7 @@ async function enviarFotosInspecao(inspecao, arquivos, botao, mensagemLocal) {
         .from('fotos_inspecoes')
         .insert({
           inspecao_id: inspecao.id,
+          categoria,
           nome_arquivo: arquivo.name,
           caminho_arquivo: caminho
         });
@@ -458,28 +541,21 @@ async function enviarFotosInspecao(inspecao, arquivos, botao, mensagemLocal) {
       if (erroCadastro) {
         await supabase.storage.from(BUCKET).remove([caminho]);
         falhas++;
-        mensagemLocal.textContent = erroCadastro.message;
+        status.textContent = erroCadastro.message;
         continue;
       }
 
       enviados++;
     }
 
-    if (enviados > 0) {
-      mensagemLocal.textContent =
-        `${enviados} fotografia(s) anexada(s) à inspeção.`;
-      mensagemLocal.style.color = '#167a42';
-    }
+    status.textContent =
+      `${enviados} foto(s) enviada(s) para ${categoria}.` +
+      (falhas ? ` ${falhas} arquivo(s) não enviado(s).` : '');
 
-    if (falhas > 0) {
-      mensagemLocal.textContent += ` ${falhas} arquivo(s) não enviado(s).`;
-      mensagemLocal.style.color = '#c62828';
-    }
+    status.style.color = falhas ? '#c62828' : '#167a42';
 
-    const galeria = mensagemLocal.parentElement.querySelector('.inspectionPhotos');
-    if (galeria) {
-      await carregarFotosInspecao(inspecao.id, galeria);
-    }
+    const galeria = status.parentElement.querySelector('.inspectionPhotos');
+    if (galeria) await carregarFotosInspecao(inspecao.id, galeria);
   } finally {
     botao.disabled = false;
   }
@@ -497,22 +573,15 @@ async function carregarInspecoes(estruturaId) {
   const { data, error } = await supabase
     .from('inspecoes')
     .select(`
-      id,
-      estrutura_id,
-      data_inspecao,
-      responsavel,
-      condicao_geral,
-      anomalias,
-      servicos_executados,
-      observacoes,
-      criado_em
+      id, estrutura_id, data_inspecao, responsavel,
+      condicao_geral, anomalias, servicos_executados,
+      observacoes, criado_em
     `)
     .eq('estrutura_id', estruturaId)
     .order('data_inspecao', { ascending: false });
 
   if (error) {
-    historico.textContent =
-      'Erro ao consultar inspeções: ' + error.message;
+    historico.textContent = 'Erro ao consultar inspeções: ' + error.message;
     return;
   }
 
@@ -529,76 +598,92 @@ async function carregarInspecoes(estruturaId) {
     card.style.padding = '15px';
     card.style.marginBottom = '12px';
 
-    card.append(elemento(
-      'b',
-      `Inspeção • ${inspecao.data_inspecao}`
-    ));
+    card.append(
+      elemento('b', `Inspeção • ${inspecao.data_inspecao}`),
+      elemento('p', `Responsável: ${inspecao.responsavel || 'Não informado'}`),
+      elemento('p', `Condição geral antiga: ${inspecao.condicao_geral || 'Não informada'}`),
+      elemento('p', `Anomalias antigas: ${inspecao.anomalias || 'Nenhuma informação'}`),
+      elemento('p', `Serviços executados: ${inspecao.servicos_executados || 'Nenhuma informação'}`),
+      elemento('p', `Observações: ${inspecao.observacoes || 'Nenhuma informação'}`)
+    );
 
-    card.append(elemento(
-      'p',
-      `Responsável: ${inspecao.responsavel || 'Não informado'}`
-    ));
+    let itens = [];
+    const resultadoItens = await supabase
+      .from('itens_inspecao')
+      .select('categoria, condicao, descricao, anomalia')
+      .eq('inspecao_id', inspecao.id);
 
-    card.append(elemento(
-      'p',
-      `Condição geral: ${inspecao.condicao_geral || 'Não informada'}`
-    ));
+    if (resultadoItens.error) {
+      card.append(elemento('p', 'Não foi possível carregar as categorias: ' + resultadoItens.error.message));
+    } else {
+      itens = resultadoItens.data || [];
+      const tituloCategorias = elemento('h4', 'Avaliação por categoria');
+      card.append(tituloCategorias);
 
-    card.append(elemento(
-      'p',
-      `Anomalias: ${inspecao.anomalias || 'Nenhuma informação'}`
-    ));
+      CATEGORIAS.forEach(categoria => {
+        const item = itens.find(registro => registro.categoria === categoria);
+        const bloco = elemento('div');
+        bloco.style.borderTop = '1px solid #dce4ea';
+        bloco.style.padding = '8px 0';
 
-    card.append(elemento(
-      'p',
-      `Serviços executados: ${inspecao.servicos_executados || 'Nenhuma informação'}`
-    ));
+        bloco.append(
+          elemento('b', categoria),
+          elemento('p', `Condição: ${item?.condicao || 'Não registrada'}`),
+          elemento('p', `Descrição: ${item?.descricao || 'Não informada'}`),
+          elemento('p', `Anomalia: ${item?.anomalia || 'Nenhuma informada'}`)
+        );
 
-    card.append(elemento(
-      'p',
-      `Observações: ${inspecao.observacoes || 'Nenhuma informação'}`
-    ));
+        card.append(bloco);
+      });
+    }
 
-    const tituloFotos = elemento('h4', 'Fotografias desta inspeção');
-    card.append(tituloFotos);
+    card.append(elemento('h4', 'Fotografias da inspeção'));
 
     const galeria = elemento('div');
     galeria.className = 'inspectionPhotos';
     card.append(galeria);
 
-    const campoFotos = document.createElement('input');
-    campoFotos.type = 'file';
-    campoFotos.accept = 'image/*';
-    campoFotos.multiple = true;
-    campoFotos.style.display = 'block';
-    campoFotos.style.marginTop = '10px';
-
-    const enviar = elemento('button', 'Anexar fotos à inspeção');
-    enviar.type = 'button';
-
-    const statusFoto = elemento('p');
-    statusFoto.className = 'msg';
-
-    enviar.addEventListener('click', async () => {
-      await enviarFotosInspecao(
-        inspecao,
-        Array.from(campoFotos.files || []),
-        enviar,
-        statusFoto
-      );
-      campoFotos.value = '';
-    });
-
-    card.append(campoFotos, enviar, statusFoto);
-
     await carregarFotosInspecao(inspecao.id, galeria);
+
+    CATEGORIAS.forEach(categoria => {
+      const area = elemento('div');
+      area.style.borderTop = '1px solid #dce4ea';
+      area.style.paddingTop = '8px';
+
+      area.append(elemento('b', `Anexar fotos • ${categoria}`));
+
+      const campo = document.createElement('input');
+      campo.type = 'file';
+      campo.accept = 'image/*';
+      campo.multiple = true;
+
+      const enviar = elemento('button', `Enviar fotos • ${categoria}`);
+      enviar.type = 'button';
+
+      const status = elemento('p');
+      status.className = 'msg';
+
+      enviar.addEventListener('click', async () => {
+        await enviarFotosInspecao(
+          inspecao,
+          categoria,
+          Array.from(campo.files || []),
+          enviar,
+          status
+        );
+        campo.value = '';
+      });
+
+      area.append(campo, enviar, status);
+      card.append(area);
+    });
 
     const editar = elemento('button', 'Editar inspeção');
     editar.type = 'button';
     editar.className = 'secondary';
 
-    editar.addEventListener('click', () => {
-      preencherFormularioInspecao(inspecao);
+    editar.addEventListener('click', async () => {
+      await preencherFormularioInspecao(inspecao);
     });
 
     const excluir = elemento('button', 'Excluir inspeção');
@@ -622,11 +707,9 @@ async function carregarInspecoes(estruturaId) {
       }
 
       if (fotos?.length) {
-        const caminhos = fotos.map(foto => foto.caminho_arquivo);
-
         const { error: erroArquivos } = await supabase
           .storage.from(BUCKET)
-          .remove(caminhos);
+          .remove(fotos.map(foto => foto.caminho_arquivo));
 
         if (erroArquivos) {
           mensagem('inspectionMsg', erroArquivos.message, true);
@@ -647,7 +730,7 @@ async function carregarInspecoes(estruturaId) {
         return;
       }
 
-      mensagem('inspectionMsg', 'Inspeção e suas fotografias excluídas.');
+      mensagem('inspectionMsg', 'Inspeção e fotografias excluídas.');
       await carregarInspecoes(estruturaId);
     });
 
@@ -656,24 +739,29 @@ async function carregarInspecoes(estruturaId) {
   }
 }
 
-function preencherFormularioInspecao(inspecao) {
-  inspecaoEditando = inspecao.id;
+async function preencherFormularioInspecao(inspecao) {
+  try {
+    const itens = await carregarItensInspecao(inspecao.id);
 
-  $('inspectionDate').value = inspecao.data_inspecao || '';
-  $('inspectionResponsible').value = inspecao.responsavel || '';
-  $('inspectionCondition').value = inspecao.condicao_geral || '';
-  $('inspectionAnomalies').value = inspecao.anomalias || '';
-  $('inspectionServices').value = inspecao.servicos_executados || '';
-  $('inspectionNotes').value = inspecao.observacoes || '';
+    inspecaoEditando = inspecao.id;
 
-  $('inspectionFormTitle').textContent = 'Editar inspeção';
-  $('saveInspectionBtn').textContent = 'Salvar alterações';
-  $('cancelInspectionBtn').hidden = false;
+    $('inspectionDate').value = inspecao.data_inspecao || '';
+    $('inspectionResponsible').value = inspecao.responsavel || '';
+    $('inspectionCondition').value = inspecao.condicao_geral || '';
+    $('inspectionAnomalies').value = inspecao.anomalias || '';
+    $('inspectionServices').value = inspecao.servicos_executados || '';
+    $('inspectionNotes').value = inspecao.observacoes || '';
 
-  $('inspectionForm').scrollIntoView({
-    behavior: 'smooth',
-    block: 'start'
-  });
+    preencherItensFormulario(itens);
+
+    $('inspectionFormTitle').textContent = 'Editar inspeção';
+    $('saveInspectionBtn').textContent = 'Salvar alterações';
+    $('cancelInspectionBtn').hidden = false;
+
+    $('inspectionForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    mensagem('inspectionMsg', 'Erro ao carregar itens: ' + error.message, true);
+  }
 }
 
 $('inspectionForm').addEventListener('submit', async event => {
@@ -698,24 +786,28 @@ $('inspectionForm').addEventListener('submit', async event => {
   };
 
   try {
-    let error;
+    let inspecaoId = inspecaoEditando;
 
     if (inspecaoEditando !== null) {
-      ({ error } = await supabase
+      const { error } = await supabase
         .from('inspecoes')
         .update(dados)
         .eq('id', inspecaoEditando)
-        .eq('estrutura_id', estruturaSelecionada.id));
+        .eq('estrutura_id', estruturaSelecionada.id);
+
+      if (error) throw error;
     } else {
-      ({ error } = await supabase
+      const { data, error } = await supabase
         .from('inspecoes')
-        .insert(dados));
+        .insert(dados)
+        .select('id')
+        .single();
+
+      if (error) throw error;
+      inspecaoId = data.id;
     }
 
-    if (error) {
-      mensagem('inspectionMsg', 'Erro ao salvar: ' + error.message, true);
-      return;
-    }
+    await salvarItensInspecao(inspecaoId);
 
     mensagem(
       'inspectionMsg',
@@ -727,15 +819,13 @@ $('inspectionForm').addEventListener('submit', async event => {
     limparFormularioInspecao();
     await carregarInspecoes(estruturaSelecionada.id);
   } catch (error) {
-    mensagem('inspectionMsg', error.message, true);
+    mensagem('inspectionMsg', 'Erro ao salvar: ' + error.message, true);
   } finally {
     botao.disabled = false;
   }
 });
 
-$('cancelInspectionBtn').addEventListener('click', () => {
-  limparFormularioInspecao();
-});
+$('cancelInspectionBtn').addEventListener('click', limparFormularioInspecao);
 
 $('loginBtn').addEventListener('click', async () => {
   const email = $('email').value.trim();
@@ -751,10 +841,7 @@ $('loginBtn').addEventListener('click', async () => {
   mensagem('loginMsg', 'Entrando...');
 
   try {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password
-    });
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
     if (error) {
       mensagem('loginMsg', error.message, true);
@@ -866,14 +953,16 @@ $('uploadPhotoBtn').addEventListener('click', async () => {
   const botao = $('uploadPhotoBtn');
   botao.disabled = true;
   let enviados = 0;
+  let falhas = 0;
 
   try {
     for (const arquivo of arquivos) {
-      if (!arquivo.type.startsWith('image/')) continue;
+      if (!arquivo.type.startsWith('image/')) {
+        falhas++;
+        continue;
+      }
 
-      const nomeSeguro =
-        arquivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-
+      const nomeSeguro = arquivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
       const caminho =
         `estruturas/${estruturaSelecionada.id}/${Date.now()}-${nomeSeguro}`;
 
@@ -885,6 +974,7 @@ $('uploadPhotoBtn').addEventListener('click', async () => {
         });
 
       if (erroUpload) {
+        falhas++;
         mensagem('photoMsg', erroUpload.message, true);
         continue;
       }
@@ -899,6 +989,7 @@ $('uploadPhotoBtn').addEventListener('click', async () => {
 
       if (erroCadastro) {
         await supabase.storage.from(BUCKET).remove([caminho]);
+        falhas++;
         mensagem('photoMsg', erroCadastro.message, true);
         continue;
       }
@@ -912,6 +1003,10 @@ $('uploadPhotoBtn').addEventListener('click', async () => {
       mensagem('photoMsg', `${enviados} fotografia(s) enviada(s).`);
     }
 
+    if (falhas > 0 && enviados === 0) {
+      mensagem('photoMsg', `${falhas} arquivo(s) não enviado(s).`, true);
+    }
+
     await carregarFotos(estruturaSelecionada.id);
   } finally {
     botao.disabled = false;
@@ -919,6 +1014,8 @@ $('uploadPhotoBtn').addEventListener('click', async () => {
 });
 
 async function iniciar() {
+  criarCamposCategorias();
+
   const { data, error } = await supabase.auth.getSession();
 
   if (error) {
