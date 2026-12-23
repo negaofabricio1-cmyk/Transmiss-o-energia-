@@ -31,6 +31,32 @@ function elemento(tag, texto = '') {
   return el;
 }
 
+// Cria um link seguro para abrir a fotografia em outra aba.
+function criarLinkFoto(url, nome, imagem = null) {
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = nome || 'Abrir fotografia';
+  link.style.display = 'inline-block';
+  link.style.color = '#1769aa';
+  link.style.fontWeight = 'bold';
+  link.style.textDecoration = 'underline';
+  link.style.marginTop = '8px';
+
+  if (imagem) {
+    const linkImagem = document.createElement('a');
+    linkImagem.href = url;
+    linkImagem.target = '_blank';
+    linkImagem.rel = 'noopener noreferrer';
+    linkImagem.style.display = 'block';
+    linkImagem.append(imagem);
+    return { link, linkImagem };
+  }
+
+  return { link };
+}
+
 function mostrarAplicativo(usuario) {
   usuarioAtual = usuario;
   administrador = usuario?.app_metadata?.role === 'admin';
@@ -217,10 +243,15 @@ async function carregarFotos(estruturaId) {
       img.style.width = '100%';
       img.style.maxWidth = '450px';
       img.style.borderRadius = '8px';
-      card.append(img);
-    }
 
-    card.append(elemento('b', foto.nome_arquivo || 'Fotografia'));
+      const links = criarLinkFoto(
+        imagem.signedUrl,
+        foto.nome_arquivo || 'Abrir fotografia',
+        img
+      );
+
+      card.append(links.linkImagem, links.link);
+    }
 
     card.append(elemento(
       'small',
@@ -326,10 +357,15 @@ async function carregarFotosInspecao(inspecaoId, galeria) {
       img.style.maxWidth = '450px';
       img.style.borderRadius = '8px';
       img.style.display = 'block';
-      item.append(img);
-    }
 
-    item.append(elemento('small', foto.nome_arquivo || 'Fotografia'));
+      const links = criarLinkFoto(
+        imagem.signedUrl,
+        foto.nome_arquivo || 'Abrir fotografia',
+        img
+      );
+
+      item.append(links.linkImagem, links.link);
+    }
 
     const excluir = elemento('button', 'Excluir foto da inspeção');
     excluir.type = 'button';
