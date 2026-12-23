@@ -585,7 +585,6 @@ async function enviarFotosInspecao(inspecao, categoria, arquivos, botao, status)
   }
 }
 
-
 async function carregarInspecoes(estruturaId) {
   const historico = $('inspectionHistory');
   historico.textContent = 'Carregando histórico...';
@@ -620,62 +619,88 @@ async function carregarInspecoes(estruturaId) {
   for (const inspecao of data) {
     const card = elemento('div');
     card.className = 'record';
-    card.style.padding = '15px';
-    card.style.marginBottom = '12px';
+    card.style.padding = '16px';
+    card.style.marginBottom = '18px';
+
+    const titulo = elemento('h3', `Inspeção • ${inspecao.data_inspecao}`);
+    titulo.style.marginTop = '0';
 
     card.append(
-      elemento('b', `Inspeção • ${inspecao.data_inspecao}`),
-      elemento('p', `Responsável: ${inspecao.responsavel || 'Não informado'}`),
+      titulo,
+      elemento('p', `Responsável: ${inspecao.responsavel || 'Não informado'}`)
+    );
+
+    // DADOS GERAIS
+    const gerais = elemento('section');
+    gerais.style.padding = '12px';
+    gerais.style.background = '#f1f5f8';
+    gerais.style.borderRadius = '10px';
+    gerais.style.marginBottom = '14px';
+
+    gerais.append(
+      elemento('h4', 'Dados gerais da inspeção'),
       elemento('p', `Condição geral antiga: ${inspecao.condicao_geral || 'Não informada'}`),
-      elemento('p', `Anomalias antigas: ${inspecao.anomalias || 'Nenhuma informação'}`),
+      elemento('p', `Anomalias gerais antigas: ${inspecao.anomalias || 'Nenhuma informação'}`),
       elemento('p', `Serviços executados: ${inspecao.servicos_executados || 'Nenhuma informação'}`),
       elemento('p', `Observações: ${inspecao.observacoes || 'Nenhuma informação'}`)
     );
 
-    let itens = [];
+    card.append(gerais);
+
+    // CONSULTA DAS SEIS CATEGORIAS
     const resultadoItens = await supabase
       .from('itens_inspecao')
       .select('categoria, condicao, descricao, anomalia')
       .eq('inspecao_id', inspecao.id);
 
+    const itens = resultadoItens.data || [];
+
     if (resultadoItens.error) {
-      card.append(elemento('p', 'Não foi possível carregar as categorias: ' + resultadoItens.error.message));
-    } else {
-      itens = resultadoItens.data || [];
-      const tituloCategorias = elemento('h4', 'Avaliação por categoria');
-      card.append(tituloCategorias);
-
-      CATEGORIAS.forEach(categoria => {
-        const item = itens.find(registro => registro.categoria === categoria);
-        const bloco = elemento('div');
-        bloco.style.borderTop = '1px solid #dce4ea';
-        bloco.style.padding = '8px 0';
-
-        bloco.append(
-          elemento('b', categoria),
-          elemento('p', `Condição: ${item?.condicao || 'Não registrada'}`),
-          elemento('p', `Descrição: ${item?.descricao || 'Não informada'}`),
-          elemento('p', `Anomalia: ${item?.anomalia || 'Nenhuma informada'}`)
-        );
-
-        card.append(bloco);
-      });
+      card.append(elemento(
+        'p',
+        'Erro ao consultar categorias: ' + resultadoItens.error.message
+      ));
     }
 
-    card.append(elemento('h4', 'Fotografias da inspeção'));
+    const tituloCategorias = elemento('h4', 'Avaliação por categoria');
+    card.append(tituloCategorias);
 
-    const galeria = elemento('div');
-    galeria.className = 'inspectionPhotos';
-    card.append(galeria);
+    // BLOCO INDIVIDUAL DE CADA CATEGORIA
+    for (const categoria of CATEGORIAS) {
+      const item = itens.find(registro => registro.categoria === categoria);
 
-    await carregarFotosInspecao(inspecao.id, galeria);
+      const bloco = elemento('section');
+      bloco.className = 'category-card';
+      bloco.style.border = '1px solid #dce4ea';
+      bloco.style.borderRadius = '10px';
+      bloco.style.padding = '13px';
+      bloco.style.marginBottom = '12px';
+      bloco.style.background = '#ffffff';
 
-    CATEGORIAS.forEach(categoria => {
-      const area = elemento('div');
-      area.style.borderTop = '1px solid #dce4ea';
-      area.style.paddingTop = '8px';
+      const nome = elemento('h4', categoria);
+      nome.style.marginTop = '0';
 
-      area.append(elemento('b', `Anexar fotos • ${categoria}`));
+      const condicao = elemento(
+        'p',
+        `Condição: ${item?.condicao || 'Não registrada'}`
+      );
+
+      const descricao = elemento(
+        'p',
+        `Descrição: ${item?.descricao || 'Não informada'}`
+      );
+
+      const anomalia = elemento(
+        'p',
+        `Anomalia: ${item?.anomalia || 'Nenhuma informada'}`
+      );
+
+      bloco.append(nome, condicao, descricao, anomalia);
+
+      // ÁREA DE ANEXO DE FOTOS DA CATEGORIA
+      const tituloFotos = elemento('b', `Fotografias • ${categoria}`);
+      tituloFotos.style.display = 'block';
+      tituloFotos.style.marginTop = '12px';
 
       const campo = document.createElement('input');
       campo.type = 'file';
@@ -696,13 +721,25 @@ async function carregarInspecoes(estruturaId) {
           enviar,
           status
         );
+
         campo.value = '';
       });
 
-      area.append(campo, enviar, status);
-      card.append(area);
-    });
+      bloco.append(tituloFotos, campo, enviar, status);
+      card.append(bloco);
+    }
 
+    // GALERIA AGRUPADA POR CATEGORIA
+    const tituloGaleria = elemento('h4', 'Galeria de fotografias');
+    card.append(tituloGaleria);
+
+    const galeria = elemento('div');
+    galeria.className = 'inspectionPhotos';
+    card.append(galeria);
+
+    await carregarFotosInspecao(inspecao.id, galeria);
+
+    // BOTÃO EDITAR
     const editar = elemento('button', 'Editar inspeção');
     editar.type = 'button';
     editar.className = 'secondary';
@@ -711,12 +748,15 @@ async function carregarInspecoes(estruturaId) {
       await preencherFormularioInspecao(inspecao);
     });
 
+    // BOTÃO EXCLUIR
     const excluir = elemento('button', 'Excluir inspeção');
     excluir.type = 'button';
     excluir.className = 'danger';
 
     excluir.addEventListener('click', async () => {
-      if (!confirm('Deseja realmente excluir esta inspeção e suas fotografias?')) return;
+      if (!confirm('Deseja realmente excluir esta inspeção e suas fotografias?')) {
+        return;
+      }
 
       excluir.disabled = true;
 
