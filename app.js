@@ -21,7 +21,6 @@ let inspecaoEditando = null;
 function mensagem(id, texto, erro = false) {
   const el = $(id);
   if (!el) return;
-
   el.textContent = texto;
   el.style.color = erro ? '#c62828' : '#167a42';
 }
@@ -154,6 +153,7 @@ async function abrirFicha(registro) {
     };
 
     $('photoGallery').textContent = 'Preparando fotografias...';
+
     $('detailPanel').scrollIntoView({
       behavior: 'smooth',
       block: 'start'
@@ -287,6 +287,168 @@ function limparFormularioInspecao() {
   mensagem('inspectionMsg', '');
 }
 
+async function carregarFotosInspecao(inspecaoId, galeria) {
+  galeria.textContent = 'Carregando fotos da inspeção...';
+
+  const { data, error } = await supabase
+    .from('fotos_inspecoes')
+    .select('id, nome_arquivo, caminho_arquivo, criado_em')
+    .eq('inspecao_id', inspecaoId)
+    .order('criado_em', { ascending: false });
+
+  if (error) {
+    galeria.textContent = 'Erro ao consultar fotos: ' + error.message;
+    return;
+  }
+
+  galeria.replaceChildren();
+
+  if (!data?.length) {
+    galeria.textContent = 'Nenhuma fotografia anexada a esta inspeção.';
+    return;
+  }
+
+  for (const foto of data) {
+    const item = elemento('div');
+    item.style.marginTop = '10px';
+
+    const { data: imagem, error: erroImagem } = await supabase
+      .storage.from(BUCKET)
+      .createSignedUrl(foto.caminho_arquivo, 3600);
+
+    if (erroImagem) {
+      item.append(elemento('p', 'Não foi possível abrir a fotografia.'));
+    } else {
+      const img = document.createElement('img');
+      img.src = imagem.signedUrl;
+      img.alt = foto.nome_arquivo || 'Foto da inspeção';
+      img.style.width = '100%';
+      img.style.maxWidth = '450px';
+      img.style.borderRadius = '8px';
+      img.style.display = 'block';
+      item.append(img);
+    }
+
+    item.append(elemento('small', foto.nome_arquivo || 'Fotografia'));
+
+    const excluir = elemento('button', 'Excluir foto da inspeção');
+    excluir.type = 'button';
+    excluir.className = 'danger';
+
+    excluir.addEventListener('click', async () => {
+      if (!confirm('Deseja excluir esta foto da inspeção?')) return;
+
+      excluir.disabled = true;
+
+      const { error: erroArquivo } = await supabase
+        .storage.from(BUCKET)
+        .remove([foto.caminho_arquivo]);
+
+      if (erroArquivo) {
+        mensagem('inspectionMsg', erroArquivo.message, true);
+        excluir.disabled = false;
+        return;
+      }
+
+      const { error: erroBanco } = await supabase
+        .from('fotos_inspecoes')
+        .delete()
+        .eq('id', foto.id);
+
+      if (erroBanco) {
+        mensagem('inspectionMsg', erroBanco.message, true);
+        excluir.disabled = false;
+        return;
+      }
+
+      mensagem('inspectionMsg', 'Foto excluída da inspeção.');
+      await carregarFotosInspecao(inspecaoId, galeria);
+    });
+
+    item.append(excluir);
+    galeria.append(item);
+  }
+}
+
+async function enviarFotosInspecao(inspecao, arquivos, botao, mensagemLocal) {
+  if (!administrador || !estruturaSelecionada) {
+    mensagem('inspectionMsg', 'Acesso não autorizado.', true);
+    return;
+  }
+
+  if (!arquivos.length) {
+    mensagem('inspectionMsg', 'Selecione pelo menos uma fotografia.', true);
+    return;
+  }
+
+  botao.disabled = true;
+  let enviados = 0;
+  let falhas = 0;
+
+  try {
+    for (const arquivo of arquivos) {
+      if (!arquivo.type.startsWith('image/')) {
+        falhas++;
+        continue;
+      }
+
+      const nomeSeguro =
+        arquivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+
+      const caminho =
+        `inspecoes/${inspecao.id}/${Date.now()}-${nomeSeguro}`;
+
+      const { error: erroUpload } = await supabase
+        .storage.from(BUCKET)
+        .upload(caminho, arquivo, {
+          contentType: arquivo.type,
+          upsert: false
+        });
+
+      if (erroUpload) {
+        falhas++;
+        mensagemLocal.textContent = erroUpload.message;
+        continue;
+      }
+
+      const { error: erroCadastro } = await supabase
+        .from('fotos_inspecoes')
+        .insert({
+          inspecao_id: inspecao.id,
+          nome_arquivo: arquivo.name,
+          caminho_arquivo: caminho
+        });
+
+      if (erroCadastro) {
+        await supabase.storage.from(BUCKET).remove([caminho]);
+        falhas++;
+        mensagemLocal.textContent = erroCadastro.message;
+        continue;
+      }
+
+      enviados++;
+    }
+
+    if (enviados > 0) {
+      mensagemLocal.textContent =
+        `${enviados} fotografia(s) anexada(s) à inspeção.`;
+      mensagemLocal.style.color = '#167a42';
+    }
+
+    if (falhas > 0) {
+      mensagemLocal.textContent += ` ${falhas} arquivo(s) não enviado(s).`;
+      mensagemLocal.style.color = '#c62828';
+    }
+
+    const galeria = mensagemLocal.parentElement.querySelector('.inspectionPhotos');
+    if (galeria) {
+      await carregarFotosInspecao(inspecao.id, galeria);
+    }
+  } finally {
+    botao.disabled = false;
+  }
+}
+
 async function carregarInspecoes(estruturaId) {
   const historico = $('inspectionHistory');
   historico.textContent = 'Carregando histórico...';
@@ -325,7 +487,7 @@ async function carregarInspecoes(estruturaId) {
     return;
   }
 
-  data.forEach(inspecao => {
+  for (const inspecao of data) {
     const card = elemento('div');
     card.className = 'record';
     card.style.padding = '15px';
@@ -361,6 +523,40 @@ async function carregarInspecoes(estruturaId) {
       `Observações: ${inspecao.observacoes || 'Nenhuma informação'}`
     ));
 
+    const tituloFotos = elemento('h4', 'Fotografias desta inspeção');
+    card.append(tituloFotos);
+
+    const galeria = elemento('div');
+    galeria.className = 'inspectionPhotos';
+    card.append(galeria);
+
+    const campoFotos = document.createElement('input');
+    campoFotos.type = 'file';
+    campoFotos.accept = 'image/*';
+    campoFotos.multiple = true;
+    campoFotos.style.display = 'block';
+    campoFotos.style.marginTop = '10px';
+
+    const enviar = elemento('button', 'Anexar fotos à inspeção');
+    enviar.type = 'button';
+
+    const statusFoto = elemento('p');
+    statusFoto.className = 'msg';
+
+    enviar.addEventListener('click', async () => {
+      await enviarFotosInspecao(
+        inspecao,
+        Array.from(campoFotos.files || []),
+        enviar,
+        statusFoto
+      );
+      campoFotos.value = '';
+    });
+
+    card.append(campoFotos, enviar, statusFoto);
+
+    await carregarFotosInspecao(inspecao.id, galeria);
+
     const editar = elemento('button', 'Editar inspeção');
     editar.type = 'button';
     editar.className = 'secondary';
@@ -374,9 +570,34 @@ async function carregarInspecoes(estruturaId) {
     excluir.className = 'danger';
 
     excluir.addEventListener('click', async () => {
-      if (!confirm('Deseja realmente excluir esta inspeção?')) return;
+      if (!confirm('Deseja realmente excluir esta inspeção e suas fotografias?')) return;
 
       excluir.disabled = true;
+
+      const { data: fotos, error: erroConsulta } = await supabase
+        .from('fotos_inspecoes')
+        .select('caminho_arquivo')
+        .eq('inspecao_id', inspecao.id);
+
+      if (erroConsulta) {
+        mensagem('inspectionMsg', erroConsulta.message, true);
+        excluir.disabled = false;
+        return;
+      }
+
+      if (fotos?.length) {
+        const caminhos = fotos.map(foto => foto.caminho_arquivo);
+
+        const { error: erroArquivos } = await supabase
+          .storage.from(BUCKET)
+          .remove(caminhos);
+
+        if (erroArquivos) {
+          mensagem('inspectionMsg', erroArquivos.message, true);
+          excluir.disabled = false;
+          return;
+        }
+      }
 
       const { error: erroExclusao } = await supabase
         .from('inspecoes')
@@ -390,13 +611,13 @@ async function carregarInspecoes(estruturaId) {
         return;
       }
 
-      mensagem('inspectionMsg', 'Inspeção excluída.');
+      mensagem('inspectionMsg', 'Inspeção e suas fotografias excluídas.');
       await carregarInspecoes(estruturaId);
     });
 
     card.append(editar, excluir);
     historico.append(card);
-  });
+  }
 }
 
 function preencherFormularioInspecao(inspecao) {
