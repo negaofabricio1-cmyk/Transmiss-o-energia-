@@ -1,198 +1,181 @@
+
 <!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#172b3d">
+  <meta name="description" content="Sistema de gestão e inspeção de estruturas de linhas de transmissão.">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Transmissão de Energia</title>
   <link rel="stylesheet" href="style.css">
+  <title>Transmissão de Energia</title>
 </head>
+
 <body>
-
-<header>
-  <div class="brand">
-    <span class="bolt">⚡</span>
-    <div>
-      <b>TRANSMISSÃO</b>
-      <small>GESTÃO DE LINHAS DE ENERGIA</small>
-    </div>
-  </div>
-  <span class="status">CAMPO</span>
-</header>
-
-<main>
-  <section class="hero">
-    <p>SISTEMA OPERACIONAL</p>
-    <h1>Gestão de estruturas</h1>
-    <div id="session" class="muted">Não conectado</div>
-  </section>
-
-  <section id="login" class="panel">
-    <h2>Acesso ao sistema</h2>
-    <label>E-mail
-      <input id="email" type="email" autocomplete="username">
-    </label>
-    <label>Senha
-      <input id="password" type="password" autocomplete="current-password">
-    </label>
-    <button id="loginBtn" type="button">Entrar</button>
-    <p id="loginMsg" class="msg"></p>
-  </section>
-
-  <section id="app" hidden>
-    <div class="actions">
-      <button class="secondary" id="refreshBtn" type="button">↻ Atualizar lista</button>
-      <button class="danger" id="logoutBtn" type="button">Sair</button>
-    </div>
-
-    <section class="panel">
-      <h2>Cadastrar estrutura</h2>
-      <form id="towerForm">
-        <label>Número da estrutura
-          <input id="numero" required maxlength="20" placeholder="Ex.: 002">
-        </label>
-
-        <label>Linha de transmissão
-          <input id="linha" value="LT 230 kV LV3–SM3 C1" required>
-        </label>
-
-        <label>Tipo
-          <select id="tipo">
-            <option>Autoportante</option>
-            <option>Estaiada</option>
-          </select>
-        </label>
-
-        <div class="two">
-          <label>Latitude
-            <input id="lat" type="number" step="any" required>
-          </label>
-          <label>Longitude
-            <input id="lon" type="number" step="any" required>
-          </label>
-        </div>
-
-        <button type="button" class="secondary" id="gpsBtn">
-          ◎ Usar GPS do celular
-        </button>
-        <button type="submit">Salvar estrutura</button>
-        <p id="formMsg" class="msg"></p>
-      </form>
-    </section>
-
-    <section class="panel">
-      <h2>Estruturas cadastradas</h2>
-      <div id="records" class="records">Entre para consultar.</div>
-    </section>
-  </section>
-
-  <section id="detailPanel" class="panel" hidden>
-    <h2>Ficha da estrutura</h2>
-    <div id="detailInfo"></div>
-
-    <div class="actions">
-      <button type="button" class="secondary" id="mapBtn">
-        Abrir localização no mapa
-      </button>
-      <button type="button" class="secondary" id="backBtn">
-        Voltar às estruturas
-      </button>
-    </div>
-
-    <hr>
-
-    <div id="photoAdmin" hidden>
-      <h3>Adicionar fotografias</h3>
-      <input id="photoInput" type="file" accept="image/*" multiple>
-      <button type="button" id="uploadPhotoBtn">
-        Enviar fotografias
-      </button>
-      <p id="photoMsg" class="msg"></p>
-    </div>
-
-    <p id="photoAccessMsg" class="msg"></p>
-
-    <h3>Fotografias da estrutura</h3>
-    <div id="photoGallery"></div>
-
-    <hr>
-
-    <section id="inspectionAdmin" hidden>
-      <h2>Histórico de inspeções</h2>
-
-      <form id="inspectionForm">
-        <h3 id="inspectionFormTitle">Nova inspeção</h3>
-
-        <label>Data da inspeção
-          <input id="inspectionDate" type="date" required>
-        </label>
-
-        <label>Responsável
-          <input id="inspectionResponsible" type="text"
-                 placeholder="Nome do responsável">
-        </label>
-
-        <label>Condição geral da estrutura
-          <select id="inspectionCondition" required>
-            <option value="">Selecione</option>
-            <option value="Boa">Boa</option>
-            <option value="Regular">Regular</option>
-            <option value="Ruim">Ruim</option>
-            <option value="Crítica">Crítica</option>
-          </select>
-        </label>
-
-        <label>Anomalias identificadas
-          <textarea id="inspectionAnomalies" rows="3"
-                    placeholder="Descreva as anomalias encontradas"></textarea>
-        </label>
-
-        <label>Serviços executados
-          <textarea id="inspectionServices" rows="3"
-                    placeholder="Descreva os serviços realizados"></textarea>
-        </label>
-
-        <label>Observações
-          <textarea id="inspectionNotes" rows="3"
-                    placeholder="Outras informações da inspeção"></textarea>
-        </label>
-
-        <button type="submit" id="saveInspectionBtn">
-          Salvar inspeção
-        </button>
-
-        <button type="button" class="secondary"
-                id="cancelInspectionBtn" hidden>
-          Cancelar edição
-        </button>
-
-        <p id="inspectionMsg" class="msg"></p>
-      </form>
-
-      <hr>
-
-      <h3>Inspeções anteriores</h3>
-      <div id="inspectionHistory">
-        Nenhuma inspeção carregada.
+  <header>
+    <div class="brand">
+      <span class="bolt">⚡</span>
+      <div>
+        <b>TRANSMISSÃO</b>
+        <small>GESTÃO DE LINHAS DE ENERGIA</small>
       </div>
+    </div>
+    <span class="status">CAMPO</span>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p>SISTEMA OPERACIONAL</p>
+      <h1>Gestão de estruturas</h1>
+      <div class="muted" id="session">Não conectado</div>
     </section>
-  </section>
-</main>
 
-<footer>Uso operacional • Transmissão de Energia</footer>
+    <section class="panel" id="login">
+      <h2>Acesso ao sistema</h2>
 
-<!-- Registro do Service Worker para instalação do aplicativo -->
-<script>
-  if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js")
-        .then(() => console.log("Aplicativo preparado para instalação"))
-        .catch(error => console.error("Erro no Service Worker:", error));
-    });
-  }
-</script>
+      <label for="email">E-mail</label>
+      <input id="email" type="email" autocomplete="username" placeholder="Seu e-mail">
 
-<script type="module" src="app.js"></script>
+      <label for="password">Senha</label>
+      <input id="password" type="password" autocomplete="current-password" placeholder="Sua senha">
+
+      <button id="loginBtn" type="button">Entrar</button>
+      <p class="msg" id="loginMsg"></p>
+    </section>
+
+    <section id="app" hidden>
+      <section class="panel">
+        <div class="actions">
+          <button id="refreshBtn" type="button" class="secondary">↻ Atualizar lista</button>
+          <button id="logoutBtn" type="button" class="danger">Sair</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Cadastrar estrutura</h2>
+
+        <form id="towerForm">
+          <label for="numero">Número da estrutura</label>
+          <input id="numero" type="text" required placeholder="Ex.: 001">
+
+          <label for="linha">Linha de transmissão</label>
+          <input id="linha" type="text" required placeholder="Nome exato da linha">
+
+          <label for="tipo">Tipo de estrutura</label>
+          <select id="tipo" required>
+            <option value="">Selecione</option>
+            <option value="Autoportante">Autoportante</option>
+            <option value="Estaiada">Estaiada</option>
+          </select>
+
+          <div class="two">
+            <div>
+              <label for="lat">Latitude</label>
+              <input id="lat" type="number" step="any" required placeholder="Latitude">
+            </div>
+            <div>
+              <label for="lon">Longitude</label>
+              <input id="lon" type="number" step="any" required placeholder="Longitude">
+            </div>
+          </div>
+
+          <button id="gpsBtn" type="button" class="secondary">◎ Usar GPS do celular</button>
+          <button type="submit">Salvar estrutura</button>
+          <p class="msg" id="formMsg"></p>
+        </form>
+      </section>
+
+      <section class="panel">
+        <h2>Estruturas cadastradas</h2>
+        <div id="records" class="records">Carregando...</div>
+      </section>
+    </section>
+
+    <section class="panel" id="detailPanel" hidden>
+      <h2>Ficha da estrutura</h2>
+      <div id="detailInfo"></div>
+
+      <div class="actions">
+        <button id="mapBtn" type="button" class="secondary">Ver localização no mapa</button>
+        <button id="backBtn" type="button" class="secondary">Voltar</button>
+      </div>
+
+      <section id="photoAdmin">
+        <div class="divider"></div>
+        <h2>Fotografias da estrutura</h2>
+        <p id="photoAccessMsg" class="muted-dark"></p>
+
+        <label for="photoInput">Selecionar fotografias</label>
+        <input id="photoInput" type="file" accept="image/*" multiple>
+
+        <button id="uploadPhotoBtn" type="button">Enviar fotografias</button>
+        <p class="msg" id="photoMsg"></p>
+        <div id="photoGallery"></div>
+      </section>
+
+      <section id="inspectionAdmin">
+        <div class="divider"></div>
+        <h2>Inspeção da estrutura</h2>
+
+        <form id="inspectionForm">
+          <h3 id="inspectionFormTitle">Nova inspeção</h3>
+
+          <label for="inspectionDate">Data da inspeção</label>
+          <input id="inspectionDate" type="date" required>
+
+          <label for="inspectionResponsible">Responsável</label>
+          <input id="inspectionResponsible" type="text" required placeholder="Nome do responsável">
+
+          <div class="legacy-fields">
+            <h3>Informações gerais</h3>
+
+            <label for="inspectionCondition">Condição geral</label>
+            <select id="inspectionCondition">
+              <option value="">Selecione</option>
+              <option value="Boa">Boa</option>
+              <option value="Regular">Regular</option>
+              <option value="Ruim">Ruim</option>
+              <option value="Crítica">Crítica</option>
+            </select>
+
+            <label for="inspectionAnomalies">Anomalias gerais</label>
+            <textarea id="inspectionAnomalies" rows="3" placeholder="Informações gerais sobre anomalias"></textarea>
+          </div>
+
+          <div class="divider"></div>
+          <h3>Avaliação por categoria</h3>
+          <p class="muted-dark">
+            Registre a condição, a descrição e as anomalias de cada parte da estrutura.
+          </p>
+
+          <div id="categoryFields"></div>
+
+          <div class="divider"></div>
+          <h3>Serviços e observações gerais</h3>
+
+          <label for="inspectionServices">Serviços executados</label>
+          <textarea id="inspectionServices" rows="3" placeholder="Descreva os serviços executados"></textarea>
+
+          <label for="inspectionNotes">Observações</label>
+          <textarea id="inspectionNotes" rows="3" placeholder="Observações gerais da inspeção"></textarea>
+
+          <button id="saveInspectionBtn" type="submit">Salvar inspeção</button>
+          <button id="cancelInspectionBtn" type="button" class="secondary" hidden>Cancelar edição</button>
+
+          <p class="msg" id="inspectionMsg"></p>
+        </form>
+
+        <div class="divider"></div>
+        <h2>Histórico de inspeções</h2>
+        <div id="inspectionHistory" class="records"></div>
+      </section>
+    </section>
+  </main>
+
+  <footer>
+    Uso operacional • Transmissão de Energia
+  </footer>
+
+  <script type="module" src="app.js"></script>
 </body>
 </html>
