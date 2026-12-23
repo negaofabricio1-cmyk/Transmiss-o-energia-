@@ -296,6 +296,7 @@ function criarCamposCategorias() {
     bloco.className = 'category-card';
 
     const titulo = elemento('h3', categoria);
+
     const labelCondicao = elemento('label', 'Condição');
     const condicao = document.createElement('select');
     condicao.id = `cat${numero}Condition`;
@@ -322,7 +323,50 @@ function criarCamposCategorias() {
     anomalia.placeholder = 'Informe a anomalia ou deixe em branco se não houver.';
     labelAnomalia.append(anomalia);
 
-    bloco.append(titulo, labelCondicao, labelDescricao, labelAnomalia);
+    // CAMPO DE FOTOGRAFIAS DA CATEGORIA
+    const tituloFotos = elemento('label', 'Fotografias');
+    tituloFotos.style.display = 'block';
+    tituloFotos.style.fontWeight = 'bold';
+    tituloFotos.style.marginTop = '12px';
+
+    const fotos = document.createElement('input');
+    fotos.type = 'file';
+    fotos.id = `cat${numero}Photos`;
+    fotos.accept = 'image/*';
+    fotos.multiple = true;
+    fotos.style.display = 'block';
+    fotos.style.width = '100%';
+    fotos.style.marginTop = '8px';
+
+    const ajudaFotos = elemento(
+      'small',
+      'Fotografe pelo celular ou selecione imagens da galeria. Você pode adicionar mais de uma foto.'
+    );
+    ajudaFotos.style.display = 'block';
+    ajudaFotos.style.marginTop = '6px';
+
+    const contadorFotos = elemento('small', 'Nenhuma fotografia selecionada.');
+    contadorFotos.style.display = 'block';
+    contadorFotos.style.marginTop = '6px';
+
+    fotos.addEventListener('change', () => {
+      const quantidade = fotos.files?.length || 0;
+      contadorFotos.textContent = quantidade
+        ? `${quantidade} fotografia(s) selecionada(s).`
+        : 'Nenhuma fotografia selecionada.';
+    });
+
+    bloco.append(
+      titulo,
+      labelCondicao,
+      labelDescricao,
+      labelAnomalia,
+      tituloFotos,
+      fotos,
+      ajudaFotos,
+      contadorFotos
+    );
+
     container.append(bloco);
   });
 
@@ -331,6 +375,7 @@ function criarCamposCategorias() {
 
 function limparFormularioInspecao() {
   inspecaoEditando = null;
+
   $('inspectionForm').reset();
   $('inspectionDate').value = dataLocalISO();
   $('inspectionFormTitle').textContent = 'Nova inspeção';
@@ -339,9 +384,16 @@ function limparFormularioInspecao() {
 
   CATEGORIAS.forEach((categoria, indice) => {
     const n = indice + 1;
+
     $(`cat${n}Condition`).value = '';
     $(`cat${n}Description`).value = '';
     $(`cat${n}Anomaly`).value = '';
+
+    const campoFotos = $(`cat${n}Photos`);
+    if (campoFotos) campoFotos.value = '';
+
+    const contador = campoFotos?.parentElement?.querySelector('small:last-child');
+    if (contador) contador.textContent = 'Nenhuma fotografia selecionada.';
   });
 
   mensagem('inspectionMsg', '');
@@ -350,6 +402,7 @@ function limparFormularioInspecao() {
 function lerItensFormulario() {
   return CATEGORIAS.map((categoria, indice) => {
     const n = indice + 1;
+
     return {
       categoria,
       condicao: $(`cat${n}Condition`).value || null,
@@ -393,7 +446,75 @@ async function salvarItensInspecao(inspecaoId) {
   if (error) throw error;
 }
 
-/* ENVIO DE FOTOGRAFIAS POR CATEGORIA */
+/* ENVIO DAS FOTOS SELECIONADAS NA FICHA */
+
+async function salvarFotosSelecionadas(inspecaoId) {
+  let enviados = 0;
+  let falhas = 0;
+  const erros = [];
+
+  for (let indice = 0; indice < CATEGORIAS.length; indice++) {
+    const categoria = CATEGORIAS[indice];
+    const numero = indice + 1;
+    const campo = $(`cat${numero}Photos`);
+    const arquivos = Array.from(campo?.files || []);
+
+    if (!arquivos.length) continue;
+
+    const pastaCategoria = categoria
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9_-]/g, '');
+
+    for (const arquivo of arquivos) {
+      if (!arquivo.type.startsWith('image/')) {
+        falhas++;
+        erros.push(`${categoria}: ${arquivo.name} não é uma imagem.`);
+        continue;
+      }
+
+      const nomeSeguro = arquivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+
+      const caminho =
+        `inspecoes/${inspecaoId}/${pastaCategoria}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${nomeSeguro}`;
+
+      const { error: erroUpload } = await supabase
+        .storage.from(BUCKET)
+        .upload(caminho, arquivo, {
+          contentType: arquivo.type,
+          upsert: false
+        });
+
+      if (erroUpload) {
+        falhas++;
+        erros.push(`${categoria} / ${arquivo.name}: ${erroUpload.message}`);
+        continue;
+      }
+
+      const { error: erroCadastro } = await supabase
+        .from('fotos_inspecoes')
+        .insert({
+          inspecao_id: inspecaoId,
+          categoria,
+          nome_arquivo: arquivo.name,
+          caminho_arquivo: caminho
+        });
+
+      if (erroCadastro) {
+        await supabase.storage.from(BUCKET).remove([caminho]);
+        falhas++;
+        erros.push(`${categoria} / ${arquivo.name}: ${erroCadastro.message}`);
+        continue;
+      }
+
+      enviados++;
+    }
+  }
+
+  return { enviados, falhas, erros };
+}
+
+/* ENVIO DE FOTOGRAFIAS PELO HISTÓRICO */
 
 async function enviarFotosInspecao(inspecao, categoria, arquivos, botao, status) {
   if (!administrador || !estruturaSelecionada) {
@@ -528,7 +649,6 @@ async function carregarInspecoes(estruturaId) {
       elemento('p', `Responsável: ${inspecao.responsavel || 'Não informado'}`)
     );
 
-    // DADOS GERAIS
     const gerais = elemento('section');
     gerais.style.padding = '12px';
     gerais.style.background = '#f1f5f8';
@@ -537,15 +657,14 @@ async function carregarInspecoes(estruturaId) {
 
     gerais.append(
       elemento('h4', 'Dados gerais da inspeção'),
-      elemento('p', `Condição geral antiga: ${inspecao.condicao_geral || 'Não informada'}`),
-      elemento('p', `Anomalias gerais antigas: ${inspecao.anomalias || 'Nenhuma informação'}`),
+      elemento('p', `Condição geral: ${inspecao.condicao_geral || 'Não informada'}`),
+      elemento('p', `Anomalias gerais: ${inspecao.anomalias || 'Nenhuma informação'}`),
       elemento('p', `Serviços executados: ${inspecao.servicos_executados || 'Nenhuma informação'}`),
       elemento('p', `Observações: ${inspecao.observacoes || 'Nenhuma informação'}`)
     );
 
     card.append(gerais);
 
-    // CONSULTA DAS CATEGORIAS
     const resultadoItens = await supabase
       .from('itens_inspecao')
       .select('categoria, condicao, descricao, anomalia')
@@ -560,7 +679,6 @@ async function carregarInspecoes(estruturaId) {
       ));
     }
 
-    // CONSULTA DAS FOTOGRAFIAS UMA ÚNICA VEZ
     const resultadoFotos = await supabase
       .from('fotos_inspecoes')
       .select('id, nome_arquivo, caminho_arquivo, criado_em, categoria')
@@ -576,7 +694,6 @@ async function carregarInspecoes(estruturaId) {
       ));
     }
 
-    // FUNÇÃO LOCAL PARA EXIBIR FOTOS DE CADA GRUPO
     async function exibirFotos(listaFotos, galeria) {
       galeria.replaceChildren();
 
@@ -657,7 +774,6 @@ async function carregarInspecoes(estruturaId) {
       }
     }
 
-    // CADA CATEGORIA TEM SUA PRÓPRIA GALERIA
     card.append(elemento('h4', 'Avaliação por categoria'));
 
     for (const categoria of CATEGORIAS) {
@@ -695,7 +811,7 @@ async function carregarInspecoes(estruturaId) {
 
       await exibirFotos(fotosCategoria, galeria);
 
-      // CAMPO PARA NOVAS FOTOGRAFIAS
+      // ENVIO ADICIONAL PELO HISTÓRICO
       const campo = document.createElement('input');
       campo.type = 'file';
       campo.accept = 'image/*';
@@ -749,7 +865,6 @@ async function carregarInspecoes(estruturaId) {
     secaoFotosGerais.append(galeriaGeral);
     card.append(secaoFotosGerais);
 
-    // EDITAR INSPEÇÃO
     const editar = elemento('button', 'Editar inspeção');
     editar.type = 'button';
     editar.className = 'secondary';
@@ -758,7 +873,6 @@ async function carregarInspecoes(estruturaId) {
       await preencherFormularioInspecao(inspecao);
     });
 
-    // EXCLUIR INSPEÇÃO
     const excluir = elemento('button', 'Excluir inspeção');
     excluir.type = 'button';
     excluir.className = 'danger';
@@ -818,6 +932,7 @@ async function preencherFormularioInspecao(inspecao) {
   try {
     const itens = await carregarItensInspecao(inspecao.id);
 
+    limparFormularioInspecao();
     inspecaoEditando = inspecao.id;
 
     $('inspectionDate').value = inspecao.data_inspecao || '';
@@ -839,7 +954,7 @@ async function preencherFormularioInspecao(inspecao) {
   }
 }
 
-/* SALVAR OU ATUALIZAR INSPEÇÃO */
+/* SALVAR OU ATUALIZAR INSPEÇÃO E SUAS FOTOS */
 
 $('inspectionForm').addEventListener('submit', async event => {
   event.preventDefault();
@@ -851,6 +966,9 @@ $('inspectionForm').addEventListener('submit', async event => {
 
   const botao = $('saveInspectionBtn');
   botao.disabled = true;
+  botao.textContent = 'Salvando inspeção e fotografias...';
+
+  const estavaEditando = inspecaoEditando !== null;
 
   const dados = {
     estrutura_id: estruturaSelecionada.id,
@@ -865,7 +983,7 @@ $('inspectionForm').addEventListener('submit', async event => {
   try {
     let inspecaoId = inspecaoEditando;
 
-    if (inspecaoEditando !== null) {
+    if (estavaEditando) {
       const { error } = await supabase
         .from('inspecoes')
         .update(dados)
@@ -886,20 +1004,57 @@ $('inspectionForm').addEventListener('submit', async event => {
 
     await salvarItensInspecao(inspecaoId);
 
-    mensagem(
-      'inspectionMsg',
-      inspecaoEditando !== null
-        ? 'Inspeção atualizada com sucesso!'
-        : 'Inspeção cadastrada com sucesso!'
-    );
+    // ENVIA AS FOTOS DAS SEIS CATEGORIAS
+    const resultadoFotos = await salvarFotosSelecionadas(inspecaoId);
+
+    if (resultadoFotos.falhas > 0) {
+      // A inspeção já foi salva. Mantém os dados para permitir correção.
+      inspecaoEditando = inspecaoId;
+
+      $('inspectionFormTitle').textContent = 'Inspeção salva — revisar fotografias';
+      $('saveInspectionBtn').textContent = 'Salvar alterações e enviar fotos';
+
+      // Limpa os campos de arquivo para evitar duplicação das fotos já enviadas.
+      CATEGORIAS.forEach((categoria, indice) => {
+        const campo = $(`cat${indice + 1}Photos`);
+        if (campo) campo.value = '';
+      });
+
+      await carregarInspecoes(estruturaSelecionada.id);
+
+      mensagem(
+        'inspectionMsg',
+        `Os dados da inspeção foram salvos. ${resultadoFotos.enviados} foto(s) enviada(s), mas ${resultadoFotos.falhas} não foram enviadas. Selecione novamente as fotos que faltaram e salve as alterações. Detalhes: ${resultadoFotos.erros.join(' | ')}`,
+        true
+      );
+
+      return;
+    }
+
+    const mensagemSucesso = estavaEditando
+      ? 'Inspeção atualizada com sucesso!'
+      : 'Inspeção cadastrada com sucesso!';
 
     limparFormularioInspecao();
     await carregarInspecoes(estruturaSelecionada.id);
+
+    mensagem(
+      'inspectionMsg',
+      resultadoFotos.enviados > 0
+        ? `${mensagemSucesso} ${resultadoFotos.enviados} fotografia(s) enviada(s).`
+        : mensagemSucesso
+    );
 
   } catch (error) {
     mensagem('inspectionMsg', 'Erro ao salvar: ' + error.message, true);
   } finally {
     botao.disabled = false;
+
+    if (inspecaoEditando !== null) {
+      $('saveInspectionBtn').textContent = 'Salvar alterações e enviar fotos';
+    } else {
+      $('saveInspectionBtn').textContent = 'Salvar inspeção';
+    }
   }
 });
 
@@ -1135,3 +1290,4 @@ if ('serviceWorker' in navigator) {
     });
   });
 }
+
