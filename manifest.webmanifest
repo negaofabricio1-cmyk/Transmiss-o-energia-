@@ -1,1 +1,26 @@
-{"name":"Santana Transmissora de Energia","short_name":"Santana","start_url":"./","display":"standalone","background_color":"#eef2f5","theme_color":"#172b3d","description":"Sistema operacional de gestão de estruturas de transmissão"}
+{
+  "id": "./",
+  "name": "Transmissão de Energia",
+  "short_name": "Transmissão",
+  "description": "Sistema operacional de gestão de estruturas de transmissão",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#eef2f5",
+  "theme_color": "#172b3d",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
