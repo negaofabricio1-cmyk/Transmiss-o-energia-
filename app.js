@@ -1,4 +1,3 @@
-
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   SUPABASE_URL,
@@ -323,7 +322,6 @@ function criarCamposCategorias() {
     anomalia.placeholder = 'Informe a anomalia ou deixe em branco se não houver.';
     labelAnomalia.append(anomalia);
 
-    // CAMPO DE FOTOGRAFIAS DA CATEGORIA
     const tituloFotos = elemento('label', 'Fotografias');
     tituloFotos.style.display = 'block';
     tituloFotos.style.fontWeight = 'bold';
@@ -512,97 +510,6 @@ async function salvarFotosSelecionadas(inspecaoId) {
   }
 
   return { enviados, falhas, erros };
-}
-
-/* ENVIO DE FOTOGRAFIAS PELO HISTÓRICO */
-
-async function enviarFotosInspecao(inspecao, categoria, arquivos, botao, status) {
-  if (!administrador || !estruturaSelecionada) {
-    mensagem('inspectionMsg', 'Acesso não autorizado.', true);
-    return;
-  }
-
-  if (!arquivos.length) {
-    status.textContent = 'Selecione pelo menos uma fotografia.';
-    return;
-  }
-
-  botao.disabled = true;
-
-  let enviados = 0;
-  let falhas = 0;
-  const erros = [];
-
-  try {
-    const pastaCategoria = categoria
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-zA-Z0-9_-]/g, '');
-
-    for (const arquivo of arquivos) {
-      if (!arquivo.type.startsWith('image/')) {
-        falhas++;
-        erros.push(`${arquivo.name}: arquivo não é uma imagem.`);
-        continue;
-      }
-
-      const nomeSeguro = arquivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-
-      const caminho =
-        `inspecoes/${inspecao.id}/${pastaCategoria}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${nomeSeguro}`;
-
-      const { error: erroUpload } = await supabase
-        .storage.from(BUCKET)
-        .upload(caminho, arquivo, {
-          contentType: arquivo.type,
-          upsert: false
-        });
-
-      if (erroUpload) {
-        falhas++;
-        erros.push(`${arquivo.name}: ${erroUpload.message}`);
-        continue;
-      }
-
-      const { error: erroCadastro } = await supabase
-        .from('fotos_inspecoes')
-        .insert({
-          inspecao_id: inspecao.id,
-          categoria,
-          nome_arquivo: arquivo.name,
-          caminho_arquivo: caminho
-        });
-
-      if (erroCadastro) {
-        await supabase.storage.from(BUCKET).remove([caminho]);
-        falhas++;
-        erros.push(`${arquivo.name}: ${erroCadastro.message}`);
-        continue;
-      }
-
-      enviados++;
-    }
-
-    status.style.color = falhas ? '#c62828' : '#167a42';
-    status.textContent =
-      `${enviados} foto(s) enviada(s) para ${categoria}.` +
-      (falhas ? ` ${falhas} arquivo(s) não enviado(s).` : '');
-
-    if (erros.length) {
-      status.textContent += ' Erro: ' + erros.join(' | ');
-    }
-
-    if (enviados > 0) {
-      await carregarInspecoes(estruturaSelecionada.id);
-      mensagem('inspectionMsg', `${enviados} fotografia(s) enviada(s) para ${categoria}.`);
-    }
-
-  } catch (error) {
-    status.style.color = '#c62828';
-    status.textContent = 'Erro inesperado: ' + error.message;
-  } finally {
-    botao.disabled = false;
-  }
 }
 
 /* EXIBIÇÃO DO HISTÓRICO DE INSPEÇÕES */
@@ -811,36 +718,12 @@ async function carregarInspecoes(estruturaId) {
 
       await exibirFotos(fotosCategoria, galeria);
 
-      // ENVIO ADICIONAL PELO HISTÓRICO
-      const campo = document.createElement('input');
-      campo.type = 'file';
-      campo.accept = 'image/*';
-      campo.multiple = true;
-
-      const enviar = elemento('button', `Enviar fotos • ${categoria}`);
-      enviar.type = 'button';
-
-      const status = elemento('p');
-      status.className = 'msg';
-
-      enviar.addEventListener('click', async () => {
-        await enviarFotosInspecao(
-          inspecao,
-          categoria,
-          Array.from(campo.files || []),
-          enviar,
-          status
-        );
-
-        campo.value = '';
-      });
+      // O histórico apenas exibe as fotografias já cadastradas.
+      // Novas fotografias são anexadas somente na ficha de inspeção.
 
       bloco.append(
         tituloFotos,
-        galeria,
-        campo,
-        enviar,
-        status
+        galeria
       );
 
       card.append(bloco);
@@ -1004,17 +887,14 @@ $('inspectionForm').addEventListener('submit', async event => {
 
     await salvarItensInspecao(inspecaoId);
 
-    // ENVIA AS FOTOS DAS SEIS CATEGORIAS
     const resultadoFotos = await salvarFotosSelecionadas(inspecaoId);
 
     if (resultadoFotos.falhas > 0) {
-      // A inspeção já foi salva. Mantém os dados para permitir correção.
       inspecaoEditando = inspecaoId;
 
       $('inspectionFormTitle').textContent = 'Inspeção salva — revisar fotografias';
       $('saveInspectionBtn').textContent = 'Salvar alterações e enviar fotos';
 
-      // Limpa os campos de arquivo para evitar duplicação das fotos já enviadas.
       CATEGORIAS.forEach((categoria, indice) => {
         const campo = $(`cat${indice + 1}Photos`);
         if (campo) campo.value = '';
