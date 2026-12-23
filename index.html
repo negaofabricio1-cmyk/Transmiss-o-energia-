@@ -1,163 +1,36 @@
-
 <!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#172b3d">
-  <link rel="manifest" href="manifest.webmanifest">
-  <title>Transmissão</title>
-  <link rel="stylesheet" href="style.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#172b3d"><link rel="manifest" href="manifest.webmanifest">
+<title>Santana Transmissora de Energia</title>
+<link rel="stylesheet" href="style.css">
 </head>
-
 <body>
-  <header>
-    <div class="brand">
-      <span class="bolt">⚡</span>
-      <div>
-        <b>TRANSMISSÃO</b>
-        <small> TRANSMISSORA DE ENERGIA</small>
-      </div>
-    </div>
-    <span class="status">CAMPO</span>
-  </header>
-
-  <main>
-    <section class="hero">
-      <p>SISTEMA OPERACIONAL</p>
-      <h1>Gestão de estruturas</h1>
-      <div id="session" class="muted">Não conectado</div>
-    </section>
-
-    <section id="login" class="panel">
-      <h2>Acesso ao sistema</h2>
-
-      <label>
-        E-mail
-        <input id="email" type="email"
-          autocomplete="username"
-          placeholder="seu@email.com">
-      </label>
-
-      <label>
-        Senha
-        <input id="password" type="password"
-          autocomplete="current-password"
-          placeholder="Sua senha">
-      </label>
-
-      <button id="loginBtn" type="button">Entrar</button>
-      <p id="loginMsg" class="msg"></p>
-    </section>
-
-    <section id="app" hidden>
-      <div class="actions">
-        <button class="secondary" id="refreshBtn" type="button">
-          ↻ Atualizar lista
-        </button>
-        <button class="danger" id="logoutBtn" type="button">
-          Sair
-        </button>
-      </div>
-
-      <section class="panel">
-        <h2>Cadastrar estrutura</h2>
-
-        <form id="towerForm">
-          <label>
-            Número da estrutura
-            <input id="numero" required maxlength="20"
-              placeholder="Ex.: 002">
-          </label>
-
-          <label>
-            Linha de transmissão
-            <input id="linha"
-              value="LT 230 kV LV3–SM3 C1" required>
-          </label>
-
-          <label>
-            Tipo de estrutura
-            <select id="tipo">
-              <option>Autoportante</option>
-              <option>Estaiada</option>
-            </select>
-          </label>
-
-          <div class="two">
-            <label>
-              Latitude
-              <input id="lat" type="number" step="any"
-                required placeholder="-30.7862164">
-            </label>
-
-            <label>
-              Longitude
-              <input id="lon" type="number" step="any"
-                required placeholder="-55.7521867">
-            </label>
-          </div>
-
-          <button type="button" class="secondary" id="gpsBtn">
-            ◎ Usar GPS do celular
-          </button>
-
-          <button type="submit">Salvar estrutura</button>
-          <p id="formMsg" class="msg"></p>
-        </form>
-      </section>
-
-      <section class="panel">
-        <h2>Estruturas cadastradas</h2>
-        <div id="records" class="records">
-          Carregando estruturas...
-        </div>
-      </section>
-
-      <<section id="detailPanel">
-        <div class="actions">
-          <h2>Ficha da estrutura</h2>
-          <button id="backBtn" class="secondary" type="button">
-            Voltar
-          </button>
-        </div>
-
-        <div id="detailInfo"></div>
-
-        <button id="mapBtn" class="secondary" type="button">
-          Ver localização no mapa
-        </button>
-
-        <hr>
-
-        <h2>Fotografias da estrutura</h2>
-
-        <div id="photoAdmin" hidden>
-          <label>
-            Selecionar fotografias
-            <input id="photoInput" type="file"
-              accept="image/*" multiple>
-          </label>
-
-          <button id="uploadPhotoBtn" type="button">
-            Enviar fotografias
-          </button>
-
-          <p id="photoMsg" class="msg"></p>
-        </div>
-
-        <p id="photoAccessMsg" class="muted"></p>
-        <div id="photoGallery" class="records">
-          Selecione uma estrutura.
-        </div>
-      </section>
-    </section>
-  </main>
-
-  <footer>
-    Uso operacional • Transmissora de Energia
-  </footer>
-
-  <script type="module" src="app.js"></script>
-</body>
-</html>
+<header><div class="brand"><span class="bolt">⚡</span><div><b>SANTANA</b><small>TRANSMISSORA DE ENERGIA</small></div></div><span class="status">CAMPO</span></header>
+<main>
+<section class="hero"><p>SISTEMA OPERACIONAL</p><h1>Gestão de estruturas</h1><div id="session" class="muted">Não conectado</div></section>
+<section id="login" class="panel">
+<h2>Acesso ao sistema</h2><label>E-mail<input id="email" type="email" autocomplete="username" placeholder="seu@email.com"></label>
+<label>Senha<input id="password" type="password" autocomplete="current-password" placeholder="Sua senha"></label>
+<button id="loginBtn">Entrar</button><p id="loginMsg" class="msg"></p>
+</section>
+<section id="app" hidden>
+<div class="actions"><button class="secondary" id="refreshBtn">↻ Atualizar lista</button><button class="danger" id="logoutBtn">Sair</button></div>
+<section class="panel">
+<h2>Cadastrar estrutura</h2>
+<form id="towerForm">
+<label>Número da estrutura<input id="numero" required maxlength="20" placeholder="Ex.: 002"></label>
+<label>Linha de transmissão<input id="linha" value="LT 230 kV LV3–SM3 C1" required></label>
+<label>Tipo<select id="tipo"><option>Autoportante</option><option>Estaiada</option></select></label>
+<div class="two"><label>Latitude<input id="lat" type="number" step="any" required placeholder="-30.7862164"></label><label>Longitude<input id="lon" type="number" step="any" required placeholder="-55.7521867"></label></div>
+<button type="button" class="secondary" id="gpsBtn">◎ Usar GPS do celular</button>
+<button type="submit">Salvar estrutura</button><p id="formMsg" class="msg"></p>
+</form>
+</section>
+<section class="panel"><h2>Estruturas cadastradas</h2><div id="records" class="records">Entre para consultar.</div></section>
+</section>
+</main>
+<footer>Uso operacional • Santana Transmissora de Energia</footer>
+<script type="module" src="app.js"></script>
+</body></html>
