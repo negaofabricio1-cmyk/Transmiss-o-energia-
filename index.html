@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="pt-BR">
 <head>
@@ -36,14 +37,14 @@
     <label>Senha
       <input id="password" type="password" autocomplete="current-password">
     </label>
-    <button id="loginBtn">Entrar</button>
+    <button id="loginBtn" type="button">Entrar</button>
     <p id="loginMsg" class="msg"></p>
   </section>
 
   <section id="app" hidden>
     <div class="actions">
-      <button class="secondary" id="refreshBtn">↻ Atualizar lista</button>
-      <button class="danger" id="logoutBtn">Sair</button>
+      <button class="secondary" id="refreshBtn" type="button">↻ Atualizar lista</button>
+      <button class="danger" id="logoutBtn" type="button">Sair</button>
     </div>
 
     <section class="panel">
@@ -89,7 +90,6 @@
 
   <section id="detailPanel" class="panel" hidden>
     <h2>Ficha da estrutura</h2>
-
     <div id="detailInfo"></div>
 
     <div class="actions">
@@ -116,12 +116,73 @@
 
     <h3>Fotografias da estrutura</h3>
     <div id="photoGallery"></div>
+
+    <hr>
+
+    <section id="inspectionAdmin" hidden>
+      <h2>Histórico de inspeções</h2>
+
+      <form id="inspectionForm">
+        <h3 id="inspectionFormTitle">Nova inspeção</h3>
+
+        <label>Data da inspeção
+          <input id="inspectionDate" type="date" required>
+        </label>
+
+        <label>Responsável
+          <input id="inspectionResponsible" type="text"
+                 placeholder="Nome do responsável">
+        </label>
+
+        <label>Condição geral da estrutura
+          <select id="inspectionCondition" required>
+            <option value="">Selecione</option>
+            <option value="Boa">Boa</option>
+            <option value="Regular">Regular</option>
+            <option value="Ruim">Ruim</option>
+            <option value="Crítica">Crítica</option>
+          </select>
+        </label>
+
+        <label>Anomalias identificadas
+          <textarea id="inspectionAnomalies" rows="3"
+                    placeholder="Descreva as anomalias encontradas"></textarea>
+        </label>
+
+        <label>Serviços executados
+          <textarea id="inspectionServices" rows="3"
+                    placeholder="Descreva os serviços realizados"></textarea>
+        </label>
+
+        <label>Observações
+          <textarea id="inspectionNotes" rows="3"
+                    placeholder="Outras informações da inspeção"></textarea>
+        </label>
+
+        <button type="submit" id="saveInspectionBtn">
+          Salvar inspeção
+        </button>
+
+        <button type="button" class="secondary"
+                id="cancelInspectionBtn" hidden>
+          Cancelar edição
+        </button>
+
+        <p id="inspectionMsg" class="msg"></p>
+      </form>
+
+      <hr>
+
+      <h3>Inspeções anteriores</h3>
+      <div id="inspectionHistory">
+        Nenhuma inspeção carregada.
+      </div>
+    </section>
   </section>
 </main>
 
 <footer>Uso operacional • Transmissão de Energia</footer>
 
 <script type="module" src="app.js"></script>
-
 </body>
 </html>
