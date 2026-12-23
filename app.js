@@ -490,6 +490,7 @@ async function carregarFotosInspecao(inspecaoId, galeria) {
   }
 }
 
+
 async function enviarFotosInspecao(inspecao, categoria, arquivos, botao, status) {
   if (!administrador || !estruturaSelecionada) {
     mensagem('inspectionMsg', 'Acesso não autorizado.', true);
@@ -502,19 +503,30 @@ async function enviarFotosInspecao(inspecao, categoria, arquivos, botao, status)
   }
 
   botao.disabled = true;
+
   let enviados = 0;
   let falhas = 0;
+  const erros = [];
 
   try {
+    // Remove acentos apenas do nome da pasta.
+    // O nome oficial da categoria continua igual no banco.
+    const pastaCategoria = categoria
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9_-]/g, '');
+
     for (const arquivo of arquivos) {
       if (!arquivo.type.startsWith('image/')) {
         falhas++;
+        erros.push(`${arquivo.name}: arquivo não é uma imagem.`);
         continue;
       }
 
       const nomeSeguro = arquivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+
       const caminho =
-        `inspecoes/${inspecao.id}/${categoria}/${Date.now()}-${nomeSeguro}`;
+        `inspecoes/${inspecao.id}/${pastaCategoria}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${nomeSeguro}`;
 
       const { error: erroUpload } = await supabase
         .storage.from(BUCKET)
@@ -525,7 +537,7 @@ async function enviarFotosInspecao(inspecao, categoria, arquivos, botao, status)
 
       if (erroUpload) {
         falhas++;
-        status.textContent = erroUpload.message;
+        erros.push(`${arquivo.name}: ${erroUpload.message}`);
         continue;
       }
 
@@ -533,7 +545,7 @@ async function enviarFotosInspecao(inspecao, categoria, arquivos, botao, status)
         .from('fotos_inspecoes')
         .insert({
           inspecao_id: inspecao.id,
-          categoria,
+          categoria: categoria,
           nome_arquivo: arquivo.name,
           caminho_arquivo: caminho
         });
@@ -541,25 +553,38 @@ async function enviarFotosInspecao(inspecao, categoria, arquivos, botao, status)
       if (erroCadastro) {
         await supabase.storage.from(BUCKET).remove([caminho]);
         falhas++;
-        status.textContent = erroCadastro.message;
+        erros.push(`${arquivo.name}: ${erroCadastro.message}`);
         continue;
       }
 
       enviados++;
     }
 
+    status.style.color = falhas ? '#c62828' : '#167a42';
+
     status.textContent =
       `${enviados} foto(s) enviada(s) para ${categoria}.` +
       (falhas ? ` ${falhas} arquivo(s) não enviado(s).` : '');
 
-    status.style.color = falhas ? '#c62828' : '#167a42';
+    if (erros.length) {
+      status.textContent += ' Erro: ' + erros.join(' | ');
+    }
 
-    const galeria = status.parentElement.querySelector('.inspectionPhotos');
-    if (galeria) await carregarFotosInspecao(inspecao.id, galeria);
+    const card = status.closest('.record');
+    const galeria = card?.querySelector('.inspectionPhotos');
+
+    if (galeria && enviados > 0) {
+      await carregarFotosInspecao(inspecao.id, galeria);
+    }
+
+  } catch (error) {
+    status.style.color = '#c62828';
+    status.textContent = 'Erro inesperado: ' + error.message;
   } finally {
     botao.disabled = false;
   }
 }
+
 
 async function carregarInspecoes(estruturaId) {
   const historico = $('inspectionHistory');
