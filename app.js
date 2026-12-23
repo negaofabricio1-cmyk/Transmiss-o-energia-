@@ -1,19 +1,27 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js';
+import {
+  SUPABASE_URL,
+  SUPABASE_PUBLISHABLE_KEY
+} from './config.js';
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const supabase = createClient(
+  SUPABASE_URL,
+  SUPABASE_PUBLISHABLE_KEY
+);
+
 const BUCKET = 'fotos-estruturas';
-
 const $ = id => document.getElementById(id);
 
 let usuarioAtual = null;
 let administrador = false;
 let estruturaSelecionada = null;
+let inspecaoEditando = null;
 
 function mensagem(id, texto, erro = false) {
   const el = $(id);
   if (!el) return;
+
   el.textContent = texto;
   el.style.color = erro ? '#c62828' : '#167a42';
 }
@@ -31,11 +39,14 @@ function mostrarAplicativo(usuario) {
   $('login').hidden = true;
   $('app').hidden = false;
   $('detailPanel').hidden = true;
+
   $('session').textContent = administrador
     ? 'Administrador conectado'
     : 'Usuário conectado';
 
   $('photoAdmin').hidden = !administrador;
+  $('inspectionAdmin').hidden = !administrador;
+
   $('photoAccessMsg').textContent = administrador
     ? 'Você pode cadastrar e excluir fotografias.'
     : 'Acesso às fotografias restrito ao administrador.';
@@ -45,6 +56,8 @@ function mostrarLogin() {
   usuarioAtual = null;
   administrador = false;
   estruturaSelecionada = null;
+  inspecaoEditando = null;
+
   $('login').hidden = false;
   $('app').hidden = true;
   $('detailPanel').hidden = true;
@@ -80,8 +93,6 @@ async function carregarEstruturas() {
     card.style.cursor = 'pointer';
     card.style.padding = '15px';
     card.style.marginBottom = '12px';
-    card.setAttribute('role', 'button');
-    card.setAttribute('tabindex', '0');
 
     const titulo = elemento(
       'b',
@@ -104,12 +115,6 @@ async function carregarEstruturas() {
     const executarAbertura = () => abrirFicha(registro);
 
     card.addEventListener('click', executarAbertura);
-    card.addEventListener('keydown', event => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        executarAbertura();
-      }
-    });
 
     abrir.addEventListener('click', event => {
       event.stopPropagation();
@@ -124,6 +129,7 @@ async function carregarEstruturas() {
 async function abrirFicha(registro) {
   try {
     estruturaSelecionada = registro;
+    inspecaoEditando = null;
 
     $('detailPanel').hidden = false;
     $('detailInfo').replaceChildren();
@@ -142,18 +148,24 @@ async function abrirFicha(registro) {
     });
 
     $('mapBtn').onclick = () => {
-      const url = `https://www.google.com/maps?q=${registro.latitude},${registro.longitude}`;
+      const url =
+        `https://www.google.com/maps?q=${registro.latitude},${registro.longitude}`;
       window.open(url, '_blank');
     };
 
     $('photoGallery').textContent = 'Preparando fotografias...';
-
     $('detailPanel').scrollIntoView({
       behavior: 'smooth',
       block: 'start'
     });
 
+    limparFormularioInspecao();
+
     await carregarFotos(registro.id);
+
+    if (administrador) {
+      await carregarInspecoes(registro.id);
+    }
   } catch (error) {
     alert('Erro ao abrir ficha: ' + error.message);
   }
@@ -164,7 +176,8 @@ async function carregarFotos(estruturaId) {
   galeria.textContent = 'Carregando fotografias...';
 
   if (!administrador) {
-    galeria.textContent = 'Acesso às fotografias restrito ao administrador.';
+    galeria.textContent =
+      'Acesso às fotografias restrito ao administrador.';
     return;
   }
 
@@ -175,7 +188,8 @@ async function carregarFotos(estruturaId) {
     .order('criado_em', { ascending: false });
 
   if (error) {
-    galeria.textContent = 'Erro ao consultar fotografias: ' + error.message;
+    galeria.textContent =
+      'Erro ao consultar fotografias: ' + error.message;
     return;
   }
 
@@ -207,9 +221,12 @@ async function carregarFotos(estruturaId) {
     }
 
     card.append(elemento('b', foto.nome_arquivo || 'Fotografia'));
+
     card.append(elemento(
       'small',
-      foto.criado_em ? new Date(foto.criado_em).toLocaleString('pt-BR') : ''
+      foto.criado_em
+        ? new Date(foto.criado_em).toLocaleString('pt-BR')
+        : ''
     ));
 
     const excluir = elemento('button', 'Excluir fotografia');
@@ -251,6 +268,218 @@ async function carregarFotos(estruturaId) {
   }
 }
 
+function dataLocalISO() {
+  const agora = new Date();
+  const ano = agora.getFullYear();
+  const mes = String(agora.getMonth() + 1).padStart(2, '0');
+  const dia = String(agora.getDate()).padStart(2, '0');
+
+  return `${ano}-${mes}-${dia}`;
+}
+
+function limparFormularioInspecao() {
+  inspecaoEditando = null;
+  $('inspectionForm').reset();
+  $('inspectionDate').value = dataLocalISO();
+  $('inspectionFormTitle').textContent = 'Nova inspeção';
+  $('saveInspectionBtn').textContent = 'Salvar inspeção';
+  $('cancelInspectionBtn').hidden = true;
+  mensagem('inspectionMsg', '');
+}
+
+async function carregarInspecoes(estruturaId) {
+  const historico = $('inspectionHistory');
+  historico.textContent = 'Carregando histórico...';
+
+  if (!administrador) {
+    historico.textContent = 'Acesso restrito ao administrador.';
+    return;
+  }
+
+  const { data, error } = await supabase
+    .from('inspecoes')
+    .select(`
+      id,
+      estrutura_id,
+      data_inspecao,
+      responsavel,
+      condicao_geral,
+      anomalias,
+      servicos_executados,
+      observacoes,
+      criado_em
+    `)
+    .eq('estrutura_id', estruturaId)
+    .order('data_inspecao', { ascending: false });
+
+  if (error) {
+    historico.textContent =
+      'Erro ao consultar inspeções: ' + error.message;
+    return;
+  }
+
+  historico.replaceChildren();
+
+  if (!data?.length) {
+    historico.textContent = 'Nenhuma inspeção cadastrada.';
+    return;
+  }
+
+  data.forEach(inspecao => {
+    const card = elemento('div');
+    card.className = 'record';
+    card.style.padding = '15px';
+    card.style.marginBottom = '12px';
+
+    card.append(elemento(
+      'b',
+      `Inspeção • ${inspecao.data_inspecao}`
+    ));
+
+    card.append(elemento(
+      'p',
+      `Responsável: ${inspecao.responsavel || 'Não informado'}`
+    ));
+
+    card.append(elemento(
+      'p',
+      `Condição geral: ${inspecao.condicao_geral || 'Não informada'}`
+    ));
+
+    card.append(elemento(
+      'p',
+      `Anomalias: ${inspecao.anomalias || 'Nenhuma informação'}`
+    ));
+
+    card.append(elemento(
+      'p',
+      `Serviços executados: ${inspecao.servicos_executados || 'Nenhuma informação'}`
+    ));
+
+    card.append(elemento(
+      'p',
+      `Observações: ${inspecao.observacoes || 'Nenhuma informação'}`
+    ));
+
+    const editar = elemento('button', 'Editar inspeção');
+    editar.type = 'button';
+    editar.className = 'secondary';
+
+    editar.addEventListener('click', () => {
+      preencherFormularioInspecao(inspecao);
+    });
+
+    const excluir = elemento('button', 'Excluir inspeção');
+    excluir.type = 'button';
+    excluir.className = 'danger';
+
+    excluir.addEventListener('click', async () => {
+      if (!confirm('Deseja realmente excluir esta inspeção?')) return;
+
+      excluir.disabled = true;
+
+      const { error: erroExclusao } = await supabase
+        .from('inspecoes')
+        .delete()
+        .eq('id', inspecao.id)
+        .eq('estrutura_id', estruturaId);
+
+      if (erroExclusao) {
+        mensagem('inspectionMsg', erroExclusao.message, true);
+        excluir.disabled = false;
+        return;
+      }
+
+      mensagem('inspectionMsg', 'Inspeção excluída.');
+      await carregarInspecoes(estruturaId);
+    });
+
+    card.append(editar, excluir);
+    historico.append(card);
+  });
+}
+
+function preencherFormularioInspecao(inspecao) {
+  inspecaoEditando = inspecao.id;
+
+  $('inspectionDate').value = inspecao.data_inspecao || '';
+  $('inspectionResponsible').value = inspecao.responsavel || '';
+  $('inspectionCondition').value = inspecao.condicao_geral || '';
+  $('inspectionAnomalies').value = inspecao.anomalias || '';
+  $('inspectionServices').value = inspecao.servicos_executados || '';
+  $('inspectionNotes').value = inspecao.observacoes || '';
+
+  $('inspectionFormTitle').textContent = 'Editar inspeção';
+  $('saveInspectionBtn').textContent = 'Salvar alterações';
+  $('cancelInspectionBtn').hidden = false;
+
+  $('inspectionForm').scrollIntoView({
+    behavior: 'smooth',
+    block: 'start'
+  });
+}
+
+$('inspectionForm').addEventListener('submit', async event => {
+  event.preventDefault();
+
+  if (!administrador || !estruturaSelecionada) {
+    mensagem('inspectionMsg', 'Acesso não autorizado.', true);
+    return;
+  }
+
+  const botao = $('saveInspectionBtn');
+  botao.disabled = true;
+
+  const dados = {
+    estrutura_id: estruturaSelecionada.id,
+    data_inspecao: $('inspectionDate').value,
+    responsavel: $('inspectionResponsible').value.trim(),
+    condicao_geral: $('inspectionCondition').value,
+    anomalias: $('inspectionAnomalies').value.trim(),
+    servicos_executados: $('inspectionServices').value.trim(),
+    observacoes: $('inspectionNotes').value.trim()
+  };
+
+  try {
+    let error;
+
+    if (inspecaoEditando !== null) {
+      ({ error } = await supabase
+        .from('inspecoes')
+        .update(dados)
+        .eq('id', inspecaoEditando)
+        .eq('estrutura_id', estruturaSelecionada.id));
+    } else {
+      ({ error } = await supabase
+        .from('inspecoes')
+        .insert(dados));
+    }
+
+    if (error) {
+      mensagem('inspectionMsg', 'Erro ao salvar: ' + error.message, true);
+      return;
+    }
+
+    mensagem(
+      'inspectionMsg',
+      inspecaoEditando !== null
+        ? 'Inspeção atualizada com sucesso!'
+        : 'Inspeção cadastrada com sucesso!'
+    );
+
+    limparFormularioInspecao();
+    await carregarInspecoes(estruturaSelecionada.id);
+  } catch (error) {
+    mensagem('inspectionMsg', error.message, true);
+  } finally {
+    botao.disabled = false;
+  }
+});
+
+$('cancelInspectionBtn').addEventListener('click', () => {
+  limparFormularioInspecao();
+});
+
 $('loginBtn').addEventListener('click', async () => {
   const email = $('email').value.trim();
   const password = $('password').value;
@@ -264,20 +493,22 @@ $('loginBtn').addEventListener('click', async () => {
   botao.disabled = true;
   mensagem('loginMsg', 'Entrando...');
 
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email,
-    password
-  });
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password
+    });
 
-  botao.disabled = false;
+    if (error) {
+      mensagem('loginMsg', error.message, true);
+      return;
+    }
 
-  if (error) {
-    mensagem('loginMsg', error.message, true);
-    return;
+    mostrarAplicativo(data.user);
+    await carregarEstruturas();
+  } finally {
+    botao.disabled = false;
   }
-
-  mostrarAplicativo(data.user);
-  await carregarEstruturas();
 });
 
 $('logoutBtn').addEventListener('click', async () => {
@@ -296,6 +527,7 @@ $('refreshBtn').addEventListener('click', carregarEstruturas);
 $('backBtn').addEventListener('click', () => {
   $('detailPanel').hidden = true;
   estruturaSelecionada = null;
+  limparFormularioInspecao();
 });
 
 $('gpsBtn').addEventListener('click', () => {
@@ -382,7 +614,9 @@ $('uploadPhotoBtn').addEventListener('click', async () => {
     for (const arquivo of arquivos) {
       if (!arquivo.type.startsWith('image/')) continue;
 
-      const nomeSeguro = arquivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const nomeSeguro =
+        arquivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+
       const caminho =
         `estruturas/${estruturaSelecionada.id}/${Date.now()}-${nomeSeguro}`;
 
