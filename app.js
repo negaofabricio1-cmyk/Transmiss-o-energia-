@@ -3,6 +3,7 @@ import {
   SUPABASE_URL,
   SUPABASE_PUBLISHABLE_KEY
 } from './config.js';
+import { salvarOffline, buscarTodosOffline } from './offline-db.js';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
@@ -81,6 +82,7 @@ function mostrarAplicativo(usuario) {
   $('session').textContent = administrador
     ? 'Administrador conectado'
     : 'Usuário conectado';
+  atualizarEstadoConexao();
 
   $('photoAdmin').hidden = !administrador;
   $('inspectionAdmin').hidden = !administrador;
@@ -101,32 +103,65 @@ function mostrarLogin() {
   $('app').hidden = true;
   $('detailPanel').hidden = true;
   $('session').textContent = 'Não conectado';
-
-  cancelarEdicaoEstrutura(false);
 }
 
 async function carregarEstruturas() {
-  $('records').textContent = 'Carregando estruturas...';
+  const registros = $('records');
+  registros.textContent = 'Carregando estruturas...';
 
-  const { data, error } = await supabase
-    .from('estruturas')
-    .select(`
-      id, numero, tipo, latitude, longitude, linha_id,
-      linhas_transmissao(nome, tensao_kv)
-    `)
-    .order('numero');
+  if (navigator.onLine) {
+    try {
+      const { data, error } = await supabase
+        .from('estruturas')
+        .select(`
+          id, numero, tipo, latitude, longitude, linha_id,
+          linhas_transmissao(nome, tensao_kv)
+        `)
+        .order('numero');
 
-  if (error) {
-    $('records').textContent = 'Erro: ' + error.message;
-    return;
+      if (error) throw error;
+
+      for (const registro of (data || [])) {
+        await salvarOffline('estruturas', registro);
+      }
+      exibirEstruturas(data || [], false);
+      return;
+    } catch (error) {
+      console.warn('Falha ao consultar estruturas online:', error);
+    }
   }
 
-  $('records').replaceChildren();
+  try {
+    const locais = await buscarTodosOffline('estruturas');
+    if (locais?.length) {
+      exibirEstruturas(locais, true);
+    } else {
+      registros.textContent = navigator.onLine
+        ? 'Não foi possível consultar as estruturas. Verifique a conexão e tente novamente.'
+        : 'Nenhuma estrutura foi salva neste aparelho. Conecte-se à internet para carregar a lista pela primeira vez.';
+    }
+  } catch (error) {
+    console.error('Falha ao ler estruturas locais:', error);
+    registros.textContent = 'Não foi possível acessar as estruturas salvas neste aparelho.';
+  }
+}
+
+function exibirEstruturas(data, modoOffline = false) {
+  const registros = $('records');
+  registros.replaceChildren();
+
+  if (modoOffline) {
+    const aviso = elemento('p', 'MODO OFFLINE — exibindo estruturas salvas neste aparelho.');
+    aviso.className = 'offline-notice';
+    registros.append(aviso);
+  }
 
   if (!data?.length) {
-    $('records').textContent = 'Nenhuma estrutura cadastrada.';
+    registros.append(elemento('p', 'Nenhuma estrutura cadastrada.'));
     return;
   }
+
+  data.sort((a, b) => String(a.numero).localeCompare(String(b.numero), 'pt-BR', { numeric: true }));
 
   data.forEach(registro => {
     const card = elemento('div');
@@ -143,82 +178,62 @@ async function carregarEstruturas() {
 
     const abrir = elemento('button', 'Abrir ficha da estrutura');
     abrir.type = 'button';
-
     const executar = () => abrirFicha(registro);
     card.addEventListener('click', executar);
-
-    abrir.addEventListener('click', event => {
-      event.stopPropagation();
-      executar();
-    });
+    abrir.addEventListener('click', event => { event.stopPropagation(); executar(); });
 
     const editar = elemento('button', '✏️ Editar estrutura');
     editar.type = 'button';
     editar.className = 'secondary';
-
+    editar.disabled = modoOffline;
+    editar.title = modoOffline ? 'A edição exige conexão com a internet.' : 'Editar estrutura';
     editar.addEventListener('click', event => {
       event.stopPropagation();
+      if (!navigator.onLine) {
+        alert('A edição de estruturas ainda exige conexão com a internet.');
+        return;
+      }
       preencherFormularioEstrutura(registro);
     });
 
     card.append(abrir, editar);
-    $('records').append(card);
+    registros.append(card);
   });
 }
 
-/* EDIÇÃO DE ESTRUTURAS */
+function atualizarEstadoConexao() {
+  const indicador = $('connectionStatus');
+  if (!indicador) return;
+  const online = navigator.onLine;
+  indicador.textContent = online ? 'ONLINE' : 'OFFLINE';
+  indicador.classList.toggle('is-offline', !online);
+}
 
 function preencherFormularioEstrutura(registro) {
   estruturaEditando = registro.id;
-
   $('numero').value = registro.numero || '';
   $('linha').value = registro.linhas_transmissao?.nome || '';
   $('tipo').value = registro.tipo || '';
   $('lat').value = registro.latitude ?? '';
   $('lon').value = registro.longitude ?? '';
-
   $('towerFormTitle').textContent = `Editar estrutura ${registro.numero}`;
   $('saveTowerBtn').textContent = 'Salvar alterações';
   $('cancelTowerEditBtn').hidden = false;
-
   mensagem('formMsg', 'Altere os dados da estrutura e salve as alterações.');
-
-  $('towerForm').scrollIntoView({
-    behavior: 'smooth',
-    block: 'start'
-  });
+  $('towerForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function cancelarEdicaoEstrutura(mostrarMensagem = true) {
+function cancelarEdicaoEstrutura(mostrarAviso = true) {
   estruturaEditando = null;
-
-  if ($('towerForm')) {
-    $('towerForm').reset();
-  }
-
-  if ($('towerFormTitle')) {
-    $('towerFormTitle').textContent = 'Cadastrar estrutura';
-  }
-
-  if ($('saveTowerBtn')) {
-    $('saveTowerBtn').textContent = 'Salvar estrutura';
-    $('saveTowerBtn').disabled = false;
-  }
-
-  if ($('cancelTowerEditBtn')) {
-    $('cancelTowerEditBtn').hidden = true;
-  }
-
-  if (mostrarMensagem) {
-    mensagem('formMsg', 'Edição cancelada.');
-  }
+  if ($('towerForm')) $('towerForm').reset();
+  if ($('towerFormTitle')) $('towerFormTitle').textContent = 'Cadastrar estrutura';
+  if ($('saveTowerBtn')) $('saveTowerBtn').textContent = 'Salvar estrutura';
+  if ($('saveTowerBtn')) $('saveTowerBtn').disabled = false;
+  if ($('cancelTowerEditBtn')) $('cancelTowerEditBtn').hidden = true;
+  if (mostrarAviso) mensagem('formMsg', 'Edição cancelada.');
 }
 
-$('cancelTowerEditBtn').addEventListener('click', () => {
-  cancelarEdicaoEstrutura(true);
-});
-
-/* FICHA DA ESTRUTURA */
+$('cancelTowerEditBtn')?.addEventListener('click', () => cancelarEdicaoEstrutura(true));
 
 async function abrirFicha(registro) {
   try {
@@ -245,10 +260,12 @@ async function abrirFicha(registro) {
     $('detailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 
     limparFormularioInspecao();
-    await carregarFotos(registro.id);
-
-    if (administrador) {
-      await carregarInspecoes(registro.id);
+    if (!navigator.onLine) {
+      $('photoGallery').textContent = 'Fotografias exigem conexão com a internet nesta versão.';
+      $('inspectionHistory').textContent = 'Histórico de inspeções exige conexão com a internet nesta versão.';
+    } else {
+      await carregarFotos(registro.id);
+      if (administrador) await carregarInspecoes(registro.id);
     }
   } catch (error) {
     alert('Erro ao abrir ficha: ' + error.message);
@@ -785,6 +802,9 @@ async function carregarInspecoes(estruturaId) {
 
       await exibirFotos(fotosCategoria, galeria);
 
+      // O histórico apenas exibe as fotografias já cadastradas.
+      // Novas fotografias são anexadas somente na ficha de inspeção.
+
       bloco.append(
         tituloFotos,
         galeria
@@ -908,6 +928,10 @@ $('inspectionForm').addEventListener('submit', async event => {
 
   if (!administrador || !estruturaSelecionada) {
     mensagem('inspectionMsg', 'Acesso não autorizado.', true);
+    return;
+  }
+  if (!navigator.onLine) {
+    mensagem('inspectionMsg', 'O salvamento offline de inspeções será habilitado na próxima etapa. Nenhum dado foi enviado.', true);
     return;
   }
 
@@ -1078,14 +1102,17 @@ $('gpsBtn').addEventListener('click', () => {
   );
 });
 
-/* CADASTRO E EDIÇÃO DE ESTRUTURAS */
+/* CADASTRO DE ESTRUTURAS */
 
 $('towerForm').addEventListener('submit', async event => {
   event.preventDefault();
+  if (!navigator.onLine) {
+    mensagem('formMsg', 'O cadastro e a edição de estruturas ainda exigem conexão com a internet.', true);
+    return;
+  }
 
   const botao = $('saveTowerBtn');
   botao.disabled = true;
-
   try {
     const numero = $('numero').value.trim();
     const nomeLinha = $('linha').value.trim();
@@ -1097,78 +1124,37 @@ $('towerForm').addEventListener('submit', async event => {
       mensagem('formMsg', 'Preencha todos os campos obrigatórios.', true);
       return;
     }
-
     if (!['Autoportante', 'Estaiada'].includes(tipo)) {
       mensagem('formMsg', 'Selecione um tipo de estrutura válido.', true);
       return;
     }
-
-    if (
-      !Number.isFinite(latitude) ||
-      !Number.isFinite(longitude) ||
-      latitude < -90 ||
-      latitude > 90 ||
-      longitude < -180 ||
-      longitude > 180
-    ) {
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
       mensagem('formMsg', 'Confira as coordenadas GPS informadas.', true);
       return;
     }
 
     const { data: linha, error: erroLinha } = await supabase
-      .from('linhas_transmissao')
-      .select('id')
-      .eq('nome', nomeLinha)
-      .single();
-
+      .from('linhas_transmissao').select('id').eq('nome', nomeLinha).single();
     if (erroLinha || !linha) {
       mensagem('formMsg', 'Linha não encontrada: confira o nome.', true);
       return;
     }
 
-    const dados = {
-      numero,
-      linha_id: linha.id,
-      tipo,
-      latitude,
-      longitude
-    };
-
+    const dados = { numero, linha_id: linha.id, tipo, latitude, longitude };
     if (estruturaEditando !== null) {
-      const idAtual = estruturaEditando;
-
-      const { error } = await supabase
-        .from('estruturas')
-        .update(dados)
-        .eq('id', idAtual);
-
-      if (error) {
-        mensagem('formMsg', 'Erro ao atualizar estrutura: ' + error.message, true);
-        return;
-      }
-
+      const { error } = await supabase.from('estruturas').update(dados).eq('id', estruturaEditando);
+      if (error) throw error;
       cancelarEdicaoEstrutura(false);
-
       mensagem('formMsg', 'Estrutura atualizada com sucesso!');
-      await carregarEstruturas();
-
     } else {
-      const { error } = await supabase
-        .from('estruturas')
-        .insert(dados);
-
-      if (error) {
-        mensagem('formMsg', 'Erro ao salvar: ' + error.message, true);
-        return;
-      }
-
+      const { error } = await supabase.from('estruturas').insert(dados);
+      if (error) throw error;
       $('towerForm').reset();
       mensagem('formMsg', 'Estrutura cadastrada com sucesso!');
-      await carregarEstruturas();
     }
-
+    await carregarEstruturas();
   } catch (error) {
-    mensagem('formMsg', 'Erro: ' + error.message, true);
+    mensagem('formMsg', 'Erro ao salvar estrutura: ' + error.message, true);
   } finally {
     botao.disabled = false;
   }
@@ -1177,6 +1163,10 @@ $('towerForm').addEventListener('submit', async event => {
 /* FOTOGRAFIAS DAS ESTRUTURAS */
 
 $('uploadPhotoBtn').addEventListener('click', async () => {
+  if (!navigator.onLine) {
+    mensagem('photoMsg', 'O envio offline de fotografias será habilitado na próxima etapa.', true);
+    return;
+  }
   if (!administrador || !estruturaSelecionada) {
     mensagem('photoMsg', 'Acesso não autorizado.', true);
     return;
@@ -1274,6 +1264,15 @@ async function iniciar() {
   }
 }
 
+window.addEventListener('online', () => {
+  atualizarEstadoConexao();
+  if (usuarioAtual) carregarEstruturas();
+});
+window.addEventListener('offline', () => {
+  atualizarEstadoConexao();
+  if (usuarioAtual) carregarEstruturas();
+});
+
 iniciar();
 
 if ('serviceWorker' in navigator) {
@@ -1283,3 +1282,4 @@ if ('serviceWorker' in navigator) {
     });
   });
 }
+
