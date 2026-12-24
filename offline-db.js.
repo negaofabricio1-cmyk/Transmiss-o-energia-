@@ -1,4 +1,3 @@
-
 const DB_NAME = 'transmissao-energia-cache';
 const DB_VERSION = 1;
 const STORE = 'estruturas';
