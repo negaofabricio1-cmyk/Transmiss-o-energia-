@@ -1,4 +1,3 @@
-
 <!doctype html>
 <html lang="pt-BR">
 <head>
@@ -52,7 +51,7 @@
       </section>
 
       <section class="panel">
-        <h2>Cadastrar estrutura</h2>
+        <h2 id="towerFormTitle">Cadastrar estrutura</h2>
 
         <form id="towerForm">
           <label for="numero">Número da estrutura</label>
@@ -80,7 +79,8 @@
           </div>
 
           <button id="gpsBtn" type="button" class="secondary">◎ Usar GPS do celular</button>
-          <button type="submit">Salvar estrutura</button>
+          <button id="saveTowerBtn" type="submit">Salvar estrutura</button>
+          <button id="cancelTowerEditBtn" type="button" class="secondary" hidden>Cancelar edição</button>
           <p class="msg" id="formMsg"></p>
         </form>
       </section>
