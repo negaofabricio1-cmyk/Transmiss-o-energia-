@@ -4,46 +4,31 @@ const STORE = 'estruturas';
 
 function abrirBanco() {
   return new Promise((resolve, reject) => {
-    if (!('indexedDB' in window)) {
-      reject(new Error('Armazenamento local não disponível neste navegador.'));
-      return;
-    }
-
+    if (!('indexedDB' in window)) return reject(new Error('Armazenamento local não disponível neste navegador.'));
     const request = indexedDB.open(DB_NAME, DB_VERSION);
-
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains(STORE)) {
-        db.createObjectStore(STORE, { keyPath: 'id' });
-      }
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' });
     };
-
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error || new Error('Não foi possível abrir o armazenamento local.'));
   });
 }
 
-// Compatível com o app.js atual: salva um registro por vez usando o ID do Supabase.
-export async function salvarOffline(nome, registro) {
-  if (nome !== STORE) throw new Error(`Armazenamento não configurado: ${nome}`);
-  if (!registro || registro.id === undefined || registro.id === null) {
-    throw new Error('Registro sem identificador; não foi salvo offline.');
-  }
-
+export async function salvarEstruturasOffline(registros) {
   const db = await abrirBanco();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put(registro);
+    const store = tx.objectStore(STORE);
+    store.clear();
+    for (const registro of registros || []) store.put(registro);
     tx.oncomplete = () => { db.close(); resolve(true); };
     tx.onerror = () => { const erro = tx.error; db.close(); reject(erro); };
     tx.onabort = () => { const erro = tx.error; db.close(); reject(erro); };
   });
 }
 
-// Compatível com o app.js atual: devolve todas as estruturas armazenadas localmente.
-export async function buscarTodosOffline(nome) {
-  if (nome !== STORE) throw new Error(`Armazenamento não configurado: ${nome}`);
-
+export async function buscarEstruturasOffline() {
   const db = await abrirBanco();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly');
@@ -52,6 +37,5 @@ export async function buscarTodosOffline(nome) {
     request.onerror = () => reject(request.error || new Error('Não foi possível ler as estruturas salvas.'));
     tx.oncomplete = () => db.close();
     tx.onerror = () => { const erro = tx.error; db.close(); reject(erro); };
-    tx.onabort = () => { const erro = tx.error; db.close(); reject(erro); };
   });
 }
