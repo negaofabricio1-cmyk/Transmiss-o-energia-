@@ -1,14 +1,14 @@
 
-const DB_NAME = "transmissao-energia-offline";
+const DB_NAME = 'transmissao-energia-offline';
 const DB_VERSION = 1;
 
 const STORES = [
-  "estruturas",
-  "inspecoes",
-  "itens_inspecao",
-  "fotos",
-  "fila",
-  "configuracoes"
+  'estruturas',
+  'inspecoes',
+  'itens_inspecao',
+  'fotos',
+  'fila',
+  'configuracoes'
 ];
 
 function abrirBancoOffline() {
@@ -18,13 +18,11 @@ function abrirBancoOffline() {
     request.onupgradeneeded = () => {
       const db = request.result;
 
-      STORES.forEach((nome) => {
+      STORES.forEach(nome => {
         if (!db.objectStoreNames.contains(nome)) {
-          if (nome === "configuracoes") {
-            db.createObjectStore(nome, { keyPath: "chave" });
-          } else {
-            db.createObjectStore(nome, { keyPath: "id" });
-          }
+          db.createObjectStore(nome, {
+            keyPath: nome === 'configuracoes' ? 'chave' : 'id'
+          });
         }
       });
     };
@@ -38,13 +36,13 @@ async function executarOffline(nome, operacao) {
   const db = await abrirBancoOffline();
 
   return new Promise((resolve, reject) => {
-    const transacao = db.transaction(nome, "readwrite");
+    const transacao = db.transaction(nome, 'readwrite');
     const store = transacao.objectStore(nome);
 
-    let resultado;
+    let request;
 
     try {
-      resultado = operacao(store);
+      request = operacao(store);
     } catch (erro) {
       db.close();
       reject(erro);
@@ -52,64 +50,68 @@ async function executarOffline(nome, operacao) {
     }
 
     transacao.oncomplete = () => {
+      const resultado = request?.result;
       db.close();
-      resolve(resultado?.result);
+      resolve(resultado);
     };
 
     transacao.onerror = () => {
+      const erro = transacao.error;
       db.close();
-      reject(transacao.error);
+      reject(erro);
     };
 
     transacao.onabort = () => {
+      const erro = transacao.error;
       db.close();
-      reject(transacao.error);
+      reject(erro);
     };
   });
 }
 
-async function salvarOffline(nome, registro) {
-  return executarOffline(nome, (store) => store.put(registro));
+export async function salvarOffline(nome, registro) {
+  return executarOffline(nome, store => store.put(registro));
 }
 
-async function buscarTodosOffline(nome) {
-  return executarOffline(nome, (store) => store.getAll());
+export async function buscarTodosOffline(nome) {
+  return executarOffline(nome, store => store.getAll());
 }
 
-async function buscarOffline(nome, id) {
-  return executarOffline(nome, (store) => store.get(id));
+export async function buscarOffline(nome, id) {
+  return executarOffline(nome, store => store.get(id));
 }
 
-async function excluirOffline(nome, id) {
-  return executarOffline(nome, (store) => store.delete(id));
+export async function excluirOffline(nome, id) {
+  return executarOffline(nome, store => store.delete(id));
 }
 
-async function adicionarNaFila(tipo, dados) {
+export async function adicionarNaFila(tipo, dados) {
   const id = crypto.randomUUID();
 
-  await salvarOffline("fila", {
+  await salvarOffline('fila', {
     id,
     tipo,
     dados,
     criado_em: new Date().toISOString(),
-    tentativas: 0
+    tentativas: 0,
+    status: 'pendente'
   });
 
   return id;
 }
 
-async function removerDaFila(id) {
-  return excluirOffline("fila", id);
+export async function removerDaFila(id) {
+  return excluirOffline('fila', id);
 }
 
-async function atualizarConfiguracao(chave, valor) {
-  return salvarOffline("configuracoes", {
+export async function atualizarConfiguracao(chave, valor) {
+  return salvarOffline('configuracoes', {
     chave,
     valor
   });
 }
 
-async function buscarConfiguracao(chave) {
-  const registro = await buscarOffline("configuracoes", chave);
+export async function buscarConfiguracao(chave) {
+  const registro = await buscarOffline('configuracoes', chave);
   return registro?.valor ?? null;
 }
