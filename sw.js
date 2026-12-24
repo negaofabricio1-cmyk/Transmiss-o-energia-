@@ -1,5 +1,5 @@
 
-const CACHE_NAME = "transmissao-energia-v3";
+const CACHE_NAME = "transmissao-energia-v4";
 
 const APP_FILES = [
   "./",
@@ -7,11 +7,13 @@ const APP_FILES = [
   "./style.css",
   "./app.js",
   "./config.js",
+  "./offline-db.js",
   "./manifest.webmanifest",
   "./icon-192.png",
   "./icon-512.png"
 ];
 
+// Instalação e armazenamento dos arquivos do aplicativo.
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
@@ -20,6 +22,7 @@ self.addEventListener("install", (event) => {
   );
 });
 
+// Ativação e limpeza do cache antigo.
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
@@ -34,6 +37,7 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Controle das requisições.
 self.addEventListener("fetch", (event) => {
   const request = event.request;
 
@@ -41,44 +45,44 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
 
-  // Arquivos externos da biblioteca Supabase.
-  // Não armazenar requisições de dados ou autenticação.
+  // Biblioteca Supabase: rede primeiro, cache como alternativa.
   if (url.origin === "https://esm.sh") {
     event.respondWith(
       fetch(request)
-        .then((response) => {
+        .then(async (response) => {
           if (response && response.status === 200) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME)
-              .then((cache) => cache.put(request, copy));
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put(request, response.clone());
           }
+
           return response;
         })
         .catch(async () => {
           const cached = await caches.match(request);
-          if (cached) return cached;
-          return new Response(
+
+          return cached || new Response(
             "Biblioteca Supabase indisponível offline.",
             { status: 503 }
           );
         })
     );
+
     return;
   }
 
   // Não interceptar outros serviços externos.
   if (url.origin !== self.location.origin) return;
 
-  // Páginas: tentar a rede primeiro.
+  // Navegação: rede primeiro, página armazenada como alternativa.
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
-        .then((response) => {
+        .then(async (response) => {
           if (response && response.status === 200) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME)
-              .then((cache) => cache.put("./index.html", copy));
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put("./index.html", response.clone());
           }
+
           return response;
         })
         .catch(async () => {
@@ -88,27 +92,28 @@ self.addEventListener("fetch", (event) => {
           );
         })
     );
+
     return;
   }
 
-  // Arquivos do aplicativo: rede primeiro, cache como alternativa.
+  // Arquivos locais: rede primeiro, cache como alternativa.
   event.respondWith(
     fetch(request)
-      .then((response) => {
+      .then(async (response) => {
         if (response && response.status === 200) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME)
-            .then((cache) => cache.put(request, copy));
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(request, response.clone());
         }
+
         return response;
       })
       .catch(async () => {
         const cached = await caches.match(request);
-        if (cached) return cached;
 
-        return new Response("Arquivo indisponível offline.", {
-          status: 503
-        });
+        return cached || new Response(
+          "Arquivo indisponível offline.",
+          { status: 503 }
+        );
       })
   );
 });
