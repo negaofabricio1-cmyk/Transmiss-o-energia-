@@ -22,6 +22,7 @@ let usuarioAtual = null;
 let administrador = false;
 let estruturaSelecionada = null;
 let inspecaoEditando = null;
+let estruturaEditando = null;
 
 function mensagem(id, texto, erro = false) {
   const el = $(id);
@@ -94,11 +95,14 @@ function mostrarLogin() {
   administrador = false;
   estruturaSelecionada = null;
   inspecaoEditando = null;
+  estruturaEditando = null;
 
   $('login').hidden = false;
   $('app').hidden = true;
   $('detailPanel').hidden = true;
   $('session').textContent = 'Não conectado';
+
+  cancelarEdicaoEstrutura(false);
 }
 
 async function carregarEstruturas() {
@@ -148,10 +152,73 @@ async function carregarEstruturas() {
       executar();
     });
 
-    card.append(abrir);
+    const editar = elemento('button', '✏️ Editar estrutura');
+    editar.type = 'button';
+    editar.className = 'secondary';
+
+    editar.addEventListener('click', event => {
+      event.stopPropagation();
+      preencherFormularioEstrutura(registro);
+    });
+
+    card.append(abrir, editar);
     $('records').append(card);
   });
 }
+
+/* EDIÇÃO DE ESTRUTURAS */
+
+function preencherFormularioEstrutura(registro) {
+  estruturaEditando = registro.id;
+
+  $('numero').value = registro.numero || '';
+  $('linha').value = registro.linhas_transmissao?.nome || '';
+  $('tipo').value = registro.tipo || '';
+  $('lat').value = registro.latitude ?? '';
+  $('lon').value = registro.longitude ?? '';
+
+  $('towerFormTitle').textContent = `Editar estrutura ${registro.numero}`;
+  $('saveTowerBtn').textContent = 'Salvar alterações';
+  $('cancelTowerEditBtn').hidden = false;
+
+  mensagem('formMsg', 'Altere os dados da estrutura e salve as alterações.');
+
+  $('towerForm').scrollIntoView({
+    behavior: 'smooth',
+    block: 'start'
+  });
+}
+
+function cancelarEdicaoEstrutura(mostrarMensagem = true) {
+  estruturaEditando = null;
+
+  if ($('towerForm')) {
+    $('towerForm').reset();
+  }
+
+  if ($('towerFormTitle')) {
+    $('towerFormTitle').textContent = 'Cadastrar estrutura';
+  }
+
+  if ($('saveTowerBtn')) {
+    $('saveTowerBtn').textContent = 'Salvar estrutura';
+    $('saveTowerBtn').disabled = false;
+  }
+
+  if ($('cancelTowerEditBtn')) {
+    $('cancelTowerEditBtn').hidden = true;
+  }
+
+  if (mostrarMensagem) {
+    mensagem('formMsg', 'Edição cancelada.');
+  }
+}
+
+$('cancelTowerEditBtn').addEventListener('click', () => {
+  cancelarEdicaoEstrutura(true);
+});
+
+/* FICHA DA ESTRUTURA */
 
 async function abrirFicha(registro) {
   try {
@@ -718,9 +785,6 @@ async function carregarInspecoes(estruturaId) {
 
       await exibirFotos(fotosCategoria, galeria);
 
-      // O histórico apenas exibe as fotografias já cadastradas.
-      // Novas fotografias são anexadas somente na ficha de inspeção.
-
       bloco.append(
         tituloFotos,
         galeria
@@ -1014,16 +1078,42 @@ $('gpsBtn').addEventListener('click', () => {
   );
 });
 
-/* CADASTRO DE ESTRUTURAS */
+/* CADASTRO E EDIÇÃO DE ESTRUTURAS */
 
 $('towerForm').addEventListener('submit', async event => {
   event.preventDefault();
 
-  const botao = event.submitter;
-  if (botao) botao.disabled = true;
+  const botao = $('saveTowerBtn');
+  botao.disabled = true;
 
   try {
+    const numero = $('numero').value.trim();
     const nomeLinha = $('linha').value.trim();
+    const tipo = $('tipo').value;
+    const latitude = Number($('lat').value);
+    const longitude = Number($('lon').value);
+
+    if (!numero || !nomeLinha || !tipo || $('lat').value === '' || $('lon').value === '') {
+      mensagem('formMsg', 'Preencha todos os campos obrigatórios.', true);
+      return;
+    }
+
+    if (!['Autoportante', 'Estaiada'].includes(tipo)) {
+      mensagem('formMsg', 'Selecione um tipo de estrutura válido.', true);
+      return;
+    }
+
+    if (
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      mensagem('formMsg', 'Confira as coordenadas GPS informadas.', true);
+      return;
+    }
 
     const { data: linha, error: erroLinha } = await supabase
       .from('linhas_transmissao')
@@ -1036,28 +1126,51 @@ $('towerForm').addEventListener('submit', async event => {
       return;
     }
 
-    const { error } = await supabase
-      .from('estruturas')
-      .insert({
-        numero: $('numero').value.trim(),
-        linha_id: linha.id,
-        tipo: $('tipo').value,
-        latitude: Number($('lat').value),
-        longitude: Number($('lon').value)
-      });
+    const dados = {
+      numero,
+      linha_id: linha.id,
+      tipo,
+      latitude,
+      longitude
+    };
 
-    if (error) {
-      mensagem('formMsg', 'Erro ao salvar: ' + error.message, true);
-      return;
+    if (estruturaEditando !== null) {
+      const idAtual = estruturaEditando;
+
+      const { error } = await supabase
+        .from('estruturas')
+        .update(dados)
+        .eq('id', idAtual);
+
+      if (error) {
+        mensagem('formMsg', 'Erro ao atualizar estrutura: ' + error.message, true);
+        return;
+      }
+
+      cancelarEdicaoEstrutura(false);
+
+      mensagem('formMsg', 'Estrutura atualizada com sucesso!');
+      await carregarEstruturas();
+
+    } else {
+      const { error } = await supabase
+        .from('estruturas')
+        .insert(dados);
+
+      if (error) {
+        mensagem('formMsg', 'Erro ao salvar: ' + error.message, true);
+        return;
+      }
+
+      $('towerForm').reset();
+      mensagem('formMsg', 'Estrutura cadastrada com sucesso!');
+      await carregarEstruturas();
     }
 
-    mensagem('formMsg', 'Estrutura cadastrada com sucesso!');
-    $('towerForm').reset();
-    $('linha').value = nomeLinha;
-    await carregarEstruturas();
-
+  } catch (error) {
+    mensagem('formMsg', 'Erro: ' + error.message, true);
   } finally {
-    if (botao) botao.disabled = false;
+    botao.disabled = false;
   }
 });
 
@@ -1170,4 +1283,3 @@ if ('serviceWorker' in navigator) {
     });
   });
 }
-
