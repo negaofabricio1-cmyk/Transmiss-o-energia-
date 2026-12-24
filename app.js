@@ -3,7 +3,7 @@ import {
   SUPABASE_URL,
   SUPABASE_PUBLISHABLE_KEY
 } from './config.js';
-import { salvarOffline, buscarTodosOffline } from './offline-db.js';
+import{salvarOffline,buscarTodosOffline}from'./offline-db.js';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
@@ -1282,4 +1282,3 @@ if ('serviceWorker' in navigator) {
     });
   });
 }
-
