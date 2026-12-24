@@ -1,0 +1,115 @@
+
+const DB_NAME = "transmissao-energia-offline";
+const DB_VERSION = 1;
+
+const STORES = [
+  "estruturas",
+  "inspecoes",
+  "itens_inspecao",
+  "fotos",
+  "fila",
+  "configuracoes"
+];
+
+function abrirBancoOffline() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+    request.onupgradeneeded = () => {
+      const db = request.result;
+
+      STORES.forEach((nome) => {
+        if (!db.objectStoreNames.contains(nome)) {
+          if (nome === "configuracoes") {
+            db.createObjectStore(nome, { keyPath: "chave" });
+          } else {
+            db.createObjectStore(nome, { keyPath: "id" });
+          }
+        }
+      });
+    };
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function executarOffline(nome, operacao) {
+  const db = await abrirBancoOffline();
+
+  return new Promise((resolve, reject) => {
+    const transacao = db.transaction(nome, "readwrite");
+    const store = transacao.objectStore(nome);
+
+    let resultado;
+
+    try {
+      resultado = operacao(store);
+    } catch (erro) {
+      db.close();
+      reject(erro);
+      return;
+    }
+
+    transacao.oncomplete = () => {
+      db.close();
+      resolve(resultado?.result);
+    };
+
+    transacao.onerror = () => {
+      db.close();
+      reject(transacao.error);
+    };
+
+    transacao.onabort = () => {
+      db.close();
+      reject(transacao.error);
+    };
+  });
+}
+
+async function salvarOffline(nome, registro) {
+  return executarOffline(nome, (store) => store.put(registro));
+}
+
+async function buscarTodosOffline(nome) {
+  return executarOffline(nome, (store) => store.getAll());
+}
+
+async function buscarOffline(nome, id) {
+  return executarOffline(nome, (store) => store.get(id));
+}
+
+async function excluirOffline(nome, id) {
+  return executarOffline(nome, (store) => store.delete(id));
+}
+
+async function adicionarNaFila(tipo, dados) {
+  const id = crypto.randomUUID();
+
+  await salvarOffline("fila", {
+    id,
+    tipo,
+    dados,
+    criado_em: new Date().toISOString(),
+    tentativas: 0
+  });
+
+  return id;
+}
+
+async function removerDaFila(id) {
+  return excluirOffline("fila", id);
+}
+
+async function atualizarConfiguracao(chave, valor) {
+  return salvarOffline("configuracoes", {
+    chave,
+    valor
+  });
+}
+
+async function buscarConfiguracao(chave) {
+  const registro = await buscarOffline("configuracoes", chave);
+  return registro?.valor ?? null;
+}
