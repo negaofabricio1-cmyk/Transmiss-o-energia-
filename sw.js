@@ -1,4 +1,4 @@
-const CACHE_NAME = 'transmissao-energia-v5';
+const CACHE_NAME = 'transmissao-energia-v6';
 const APP_FILES = ['./', './index.html', './style.css', './app.js', './offline-db.js', './config.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const CDN_CACHE = 'transmissao-energia-cdn-v1';
 self.addEventListener('install', event => {
