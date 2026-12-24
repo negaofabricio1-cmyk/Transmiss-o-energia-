@@ -9,173 +9,62 @@
   <link rel="stylesheet" href="style.css">
   <title>Transmissão de Energia</title>
 </head>
-
 <body>
   <header>
-    <div class="brand">
-      <span class="bolt">⚡</span>
-      <div>
-        <b>TRANSMISSÃO</b>
-        <small>GESTÃO DE LINHAS DE ENERGIA</small>
-      </div>
-    </div>
-    <span class="status">CAMPO</span>
+    <div class="brand"><span class="bolt">⚡</span><div><b>TRANSMISSÃO</b><small>GESTÃO DE LINHAS DE ENERGIA</small></div></div>
+    <span class="status" id="connectionStatus">VERIFICANDO</span>
   </header>
-
   <main>
-    <section class="hero">
-      <p>SISTEMA OPERACIONAL</p>
-      <h1>Gestão de estruturas</h1>
-      <div class="muted" id="session">Não conectado</div>
-    </section>
-
+    <section class="hero"><p>SISTEMA OPERACIONAL</p><h1>Gestão de estruturas</h1><div class="muted" id="session">Não conectado</div></section>
     <section class="panel" id="login">
       <h2>Acesso ao sistema</h2>
-
-      <label for="email">E-mail</label>
-      <input id="email" type="email" autocomplete="username" placeholder="Seu e-mail">
-
-      <label for="password">Senha</label>
-      <input id="password" type="password" autocomplete="current-password" placeholder="Sua senha">
-
-      <button id="loginBtn" type="button">Entrar</button>
-      <p class="msg" id="loginMsg"></p>
+      <label for="email">E-mail</label><input id="email" type="email" autocomplete="username" placeholder="Seu e-mail">
+      <label for="password">Senha</label><input id="password" type="password" autocomplete="current-password" placeholder="Sua senha">
+      <button id="loginBtn" type="button">Entrar</button><p class="msg" id="loginMsg"></p>
     </section>
-
     <section id="app" hidden>
-      <section class="panel">
-        <div class="actions">
-          <button id="refreshBtn" type="button" class="secondary">↻ Atualizar lista</button>
-          <button id="logoutBtn" type="button" class="danger">Sair</button>
-        </div>
-      </section>
-
+      <section class="panel"><div class="actions"><button id="refreshBtn" type="button" class="secondary">↻ Atualizar lista</button><button id="logoutBtn" type="button" class="danger">Sair</button></div></section>
       <section class="panel">
         <h2 id="towerFormTitle">Cadastrar estrutura</h2>
-
         <form id="towerForm">
-          <label for="numero">Número da estrutura</label>
-          <input id="numero" type="text" required placeholder="Ex.: 001">
-
-          <label for="linha">Linha de transmissão</label>
-          <input id="linha" type="text" required placeholder="Nome exato da linha">
-
-          <label for="tipo">Tipo de estrutura</label>
-          <select id="tipo" required>
-            <option value="">Selecione</option>
-            <option value="Autoportante">Autoportante</option>
-            <option value="Estaiada">Estaiada</option>
-          </select>
-
-          <div class="two">
-            <div>
-              <label for="lat">Latitude</label>
-              <input id="lat" type="number" step="any" required placeholder="Latitude">
-            </div>
-            <div>
-              <label for="lon">Longitude</label>
-              <input id="lon" type="number" step="any" required placeholder="Longitude">
-            </div>
-          </div>
-
+          <label for="numero">Número da estrutura</label><input id="numero" type="text" required placeholder="Ex.: 001">
+          <label for="linha">Linha de transmissão</label><input id="linha" type="text" required placeholder="Nome exato da linha">
+          <label for="tipo">Tipo de estrutura</label><select id="tipo" required><option value="">Selecione</option><option value="Autoportante">Autoportante</option><option value="Estaiada">Estaiada</option></select>
+          <div class="two"><div><label for="lat">Latitude</label><input id="lat" type="number" step="any" required placeholder="Latitude"></div><div><label for="lon">Longitude</label><input id="lon" type="number" step="any" required placeholder="Longitude"></div></div>
           <button id="gpsBtn" type="button" class="secondary">◎ Usar GPS do celular</button>
           <button id="saveTowerBtn" type="submit">Salvar estrutura</button>
           <button id="cancelTowerEditBtn" type="button" class="secondary" hidden>Cancelar edição</button>
           <p class="msg" id="formMsg"></p>
         </form>
       </section>
-
-      <section class="panel">
-        <h2>Estruturas cadastradas</h2>
-        <div id="records" class="records">Carregando...</div>
-      </section>
+      <section class="panel"><h2>Estruturas cadastradas</h2><div id="records" class="records">Carregando...</div></section>
     </section>
-
     <section class="panel" id="detailPanel" hidden>
-      <h2>Ficha da estrutura</h2>
-      <div id="detailInfo"></div>
-
-      <div class="actions">
-        <button id="mapBtn" type="button" class="secondary">Ver localização no mapa</button>
-        <button id="backBtn" type="button" class="secondary">Voltar</button>
-      </div>
-
-      <section id="photoAdmin">
-        <div class="divider"></div>
-        <h2>Fotografias da estrutura</h2>
-        <p id="photoAccessMsg" class="muted-dark"></p>
-
-        <label for="photoInput">Selecionar fotografias</label>
-        <input id="photoInput" type="file" accept="image/*" multiple>
-
-        <button id="uploadPhotoBtn" type="button">Enviar fotografias</button>
-        <p class="msg" id="photoMsg"></p>
-        <div id="photoGallery"></div>
+      <h2>Ficha da estrutura</h2><div id="detailInfo"></div>
+      <div class="actions"><button id="mapBtn" type="button" class="secondary">Ver localização no mapa</button><button id="backBtn" type="button" class="secondary">Voltar</button></div>
+      <section id="photoAdmin"><div class="divider"></div><h2>Fotografias da estrutura</h2><p id="photoAccessMsg" class="muted-dark"></p>
+        <label for="photoInput">Selecionar fotografias</label><input id="photoInput" type="file" accept="image/*" multiple>
+        <button id="uploadPhotoBtn" type="button">Enviar fotografias</button><p class="msg" id="photoMsg"></p><div id="photoGallery"></div>
       </section>
-
-      <section id="inspectionAdmin">
-        <div class="divider"></div>
-        <h2>Inspeção da estrutura</h2>
-
-        <form id="inspectionForm">
-          <h3 id="inspectionFormTitle">Nova inspeção</h3>
-
-          <label for="inspectionDate">Data da inspeção</label>
-          <input id="inspectionDate" type="date" required>
-
-          <label for="inspectionResponsible">Responsável</label>
-          <input id="inspectionResponsible" type="text" required placeholder="Nome do responsável">
-
-          <div class="legacy-fields">
-            <h3>Informações gerais</h3>
-
-            <label for="inspectionCondition">Condição geral</label>
-            <select id="inspectionCondition">
-              <option value="">Selecione</option>
-              <option value="Boa">Boa</option>
-              <option value="Regular">Regular</option>
-              <option value="Ruim">Ruim</option>
-              <option value="Crítica">Crítica</option>
-            </select>
-
-            <label for="inspectionAnomalies">Anomalias gerais</label>
-            <textarea id="inspectionAnomalies" rows="3" placeholder="Informações gerais sobre anomalias"></textarea>
+      <section id="inspectionAdmin"><div class="divider"></div><h2>Inspeção da estrutura</h2>
+        <form id="inspectionForm"><h3 id="inspectionFormTitle">Nova inspeção</h3>
+          <label for="inspectionDate">Data da inspeção</label><input id="inspectionDate" type="date" required>
+          <label for="inspectionResponsible">Responsável</label><input id="inspectionResponsible" type="text" required placeholder="Nome do responsável">
+          <div class="legacy-fields"><h3>Informações gerais</h3>
+            <label for="inspectionCondition">Condição geral</label><select id="inspectionCondition"><option value="">Selecione</option><option value="Boa">Boa</option><option value="Regular">Regular</option><option value="Ruim">Ruim</option><option value="Crítica">Crítica</option></select>
+            <label for="inspectionAnomalies">Anomalias gerais</label><textarea id="inspectionAnomalies" rows="3" placeholder="Informações gerais sobre anomalias"></textarea>
           </div>
-
-          <div class="divider"></div>
-          <h3>Avaliação por categoria</h3>
-          <p class="muted-dark">
-            Registre a condição, a descrição e as anomalias de cada parte da estrutura.
-          </p>
-
-          <div id="categoryFields"></div>
-
-          <div class="divider"></div>
-          <h3>Serviços e observações gerais</h3>
-
-          <label for="inspectionServices">Serviços executados</label>
-          <textarea id="inspectionServices" rows="3" placeholder="Descreva os serviços executados"></textarea>
-
-          <label for="inspectionNotes">Observações</label>
-          <textarea id="inspectionNotes" rows="3" placeholder="Observações gerais da inspeção"></textarea>
-
-          <button id="saveInspectionBtn" type="submit">Salvar inspeção</button>
-          <button id="cancelInspectionBtn" type="button" class="secondary" hidden>Cancelar edição</button>
-
-          <p class="msg" id="inspectionMsg"></p>
+          <div class="divider"></div><h3>Avaliação por categoria</h3><p class="muted-dark">Registre a condição, a descrição e as anomalias de cada parte da estrutura.</p><div id="categoryFields"></div>
+          <div class="divider"></div><h3>Serviços e observações gerais</h3>
+          <label for="inspectionServices">Serviços executados</label><textarea id="inspectionServices" rows="3" placeholder="Descreva os serviços executados"></textarea>
+          <label for="inspectionNotes">Observações</label><textarea id="inspectionNotes" rows="3" placeholder="Observações gerais da inspeção"></textarea>
+          <button id="saveInspectionBtn" type="submit">Salvar inspeção</button><button id="cancelInspectionBtn" type="button" class="secondary" hidden>Cancelar edição</button><p class="msg" id="inspectionMsg"></p>
         </form>
-
-        <div class="divider"></div>
-        <h2>Histórico de inspeções</h2>
-        <div id="inspectionHistory" class="records"></div>
+        <div class="divider"></div><h2>Histórico de inspeções</h2><div id="inspectionHistory" class="records"></div>
       </section>
     </section>
   </main>
-
-  <footer>
-    Uso operacional • Transmissão de Energia
-  </footer>
-
+  <footer>Uso operacional • Transmissão de Energia</footer>
   <script type="module" src="app.js"></script>
 </body>
 </html>
