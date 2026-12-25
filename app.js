@@ -75,22 +75,47 @@ function mostrarAplicativo(usuario) {
   usuarioAtual = usuario;
   administrador = usuario?.app_metadata?.role === 'admin';
 
-  $('login').hidden = true;
-  $('app').hidden = false;
-  $('detailPanel').hidden = true;
+  
+$('loginBtn').addEventListener('click', async () => {
+  const email = $('email').value.trim();
+  const password = $('password').value;
+  const botao = $('loginBtn');
 
-  $('session').textContent = administrador
-    ? 'Administrador conectado'
-    : 'Usuário conectado';
-  atualizarEstadoConexao();
+  if (!email || !password) {
+    mensagem('loginMsg', 'Informe e-mail e senha.', true);
+    return;
+  }
 
-  $('photoAdmin').hidden = !administrador;
-  $('inspectionAdmin').hidden = !administrador;
+  botao.disabled = true;
+  mensagem('loginMsg', 'Entrando...');
 
-  $('photoAccessMsg').textContent = administrador
-    ? 'Você pode cadastrar e excluir fotografias.'
-    : 'Acesso às fotografias restrito ao administrador.';
-}
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password
+    });
+
+    if (error) {
+      mensagem('loginMsg', error.message, true);
+      return;
+    }
+
+    mostrarAplicativo(data.user);
+    await carregarEstruturas();
+
+  } catch (error) {
+    console.error('Falha no login:', error);
+    mensagem(
+      'loginMsg',
+      'Falha de conexão: ' +
+        (error.message || 'Não foi possível acessar o Supabase.'),
+      true
+    );
+  } finally {
+    botao.disabled = false;
+  }
+});
+
 
 function mostrarLogin() {
   usuarioAtual = null;
