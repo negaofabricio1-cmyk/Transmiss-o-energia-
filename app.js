@@ -95,8 +95,6 @@ function mostrarAplicativo(usuario) {
   atualizarEstadoConexao();
 }
 
-/* LOGIN */
-
 $('loginBtn').addEventListener('click', async () => {
   const email = $('email').value.trim();
   const password = $('password').value;
