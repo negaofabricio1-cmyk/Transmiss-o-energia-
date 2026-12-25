@@ -1355,6 +1355,10 @@ async function carregarFotografias() {
     const imagem = document.createElement('img');
     imagem.src = urlData.signedUrl;
     imagem.alt = foto.nome_arquivo || 'Fotografia da estrutura';
+    imagem.style.display = 'block';
+    imagem.style.width = '100%';
+    imagem.style.maxHeight = '320px';
+    imagem.style.objectFit = 'contain';
     imagem.loading = 'lazy';
 
     const nome = criarElemento(
@@ -1903,7 +1907,7 @@ async function carregarInspecoes() {
     for (const item of inspecao.itens_inspecao || []) {
       const p = criarElemento(
         'p',
-        `${item.categoria}: ${item.condicao}` +
+        `${item.categoria}: ${item.condicao || 'Não informada'}` +
         `${item.descricao ? ` — ${item.descricao}` : ''}`
       );
 
@@ -1963,7 +1967,10 @@ async function mostrarFotosInspecao(inspecaoId, area) {
     imagem.src = link.signedUrl;
     imagem.alt = foto.nome_arquivo || 'Fotografia da inspeção';
     imagem.loading = 'lazy';
-    imagem.style.maxWidth = '100%';
+    imagem.style.display = 'block';
+    imagem.style.width = '100%';
+    imagem.style.maxHeight = '320px';
+    imagem.style.objectFit = 'contain';
 
     bloco.append(imagem, criarElemento('p', foto.categoria || ''));
     area.appendChild(bloco);
