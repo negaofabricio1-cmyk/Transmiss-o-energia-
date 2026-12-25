@@ -368,6 +368,11 @@ async function carregarFotos(estruturaId) {
     return;
   }
 
+  if (!navigator.onLine) {
+    galeria.textContent = 'Fotografias disponíveis quando houver internet.';
+    return;
+  }
+
   try {
     const { data, error } = await supabase
       .from('fotos_estruturas')
@@ -747,9 +752,154 @@ async function salvarFotosSelecionadas(inspecaoId) {
   return { enviados, falhas, erros };
 }
 
+/* FILA OFFLINE: a inspeção é guardada no celular e só sai daqui após o envio */
+
+function operacaoFila(modo, acao) {
+  return new Promise((resolve, reject) => {
+    const abrir = indexedDB.open('lt-fila', 1);
+    abrir.onupgradeneeded = () =>
+      abrir.result.createObjectStore('pendentes', { keyPath: 'id' });
+    abrir.onerror = () => reject(abrir.error);
+    abrir.onsuccess = () => {
+      const db = abrir.result;
+      const tx = db.transaction('pendentes', modo);
+      const pedido = acao(tx.objectStore('pendentes'));
+      tx.oncomplete = () => { db.close(); resolve(pedido.result); };
+      tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+const gravarPendente = p => operacaoFila('readwrite', loja => loja.put(p));
+const removerPendente = id => operacaoFila('readwrite', loja => loja.delete(id));
+const listarPendentes = () => operacaoFila('readonly', loja => loja.getAll());
+
+function montarPendente(dados) {
+  const fotos = [];
+  CATEGORIAS.forEach((categoria, indice) => {
+    const pasta = categoria.normalize('NFD').replace(/[^a-zA-Z0-9]/g, '');
+    for (const arquivo of $(`cat${indice + 1}Photos`)?.files || []) {
+      const nome = arquivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const unico = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      fotos.push({ categoria, pasta, arquivo, nome: arquivo.name,
+        sufixo: `${unico}-${nome}` });
+    }
+  });
+
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    dados,
+    itens: lerItensFormulario(),
+    fotos,
+    inspecaoId: null
+  };
+}
+
+async function enviarPendente(p) {
+  if (!p.inspecaoId) {
+    const { data, error } = await supabase
+      .from('inspecoes').insert(p.dados).select('id').single();
+    if (error) throw error;
+    p.inspecaoId = data.id;
+    await gravarPendente(p);
+  }
+
+  const { error: erroItens } = await supabase
+    .from('itens_inspecao')
+    .upsert(p.itens.map(item => ({ ...item, inspecao_id: p.inspecaoId })),
+      { onConflict: 'inspecao_id,categoria' });
+  if (erroItens) throw erroItens;
+
+  while (p.fotos.length) {
+    const foto = p.fotos[0];
+    const caminho = `inspecoes/${p.inspecaoId}/${foto.pasta}/${foto.sufixo}`;
+
+    const { error: erroUpload } = await supabase.storage.from(BUCKET)
+      .upload(caminho, foto.arquivo, { contentType: foto.arquivo.type });
+    // "já existe" = o arquivo subiu numa tentativa anterior
+    if (erroUpload && !/exist/i.test(erroUpload.message)) throw erroUpload;
+
+    const { data: jaCadastrada, error: erroBusca } = await supabase
+      .from('fotos_inspecoes').select('id').eq('caminho_arquivo', caminho);
+    if (erroBusca) throw erroBusca;
+
+    if (!jaCadastrada.length) {
+      const { error } = await supabase.from('fotos_inspecoes').insert({
+        inspecao_id: p.inspecaoId,
+        categoria: foto.categoria,
+        nome_arquivo: foto.nome,
+        caminho_arquivo: caminho
+      });
+      if (error) throw error;
+    }
+
+    p.fotos.shift();
+    await gravarPendente(p);
+  }
+
+  await removerPendente(p.id);
+}
+
+let filaAtual = Promise.resolve();
+
+function sincronizarPendentes() {
+  const executar = async () => {
+    const resultado = { enviadas: 0, erro: null };
+    if (!navigator.onLine || !administrador) return resultado;
+
+    for (const p of await listarPendentes()) {
+      try {
+        await enviarPendente(p);
+        resultado.enviadas++;
+      } catch (error) {
+        console.warn('Envio pendente:', error);
+        resultado.erro = error.message;
+      }
+    }
+    return resultado;
+  };
+
+  filaAtual = filaAtual.then(executar, executar);
+  return filaAtual;
+}
+
+async function sincronizarEAtualizar() {
+  const { enviadas } = await sincronizarPendentes();
+  if (enviadas && estruturaSelecionada) {
+    await carregarInspecoes(estruturaSelecionada.id);
+  }
+}
+
+window.addEventListener('online', sincronizarEAtualizar);
+
 /* HISTÓRICO DE INSPEÇÕES — SOMENTE ADMINISTRADOR */
 
 async function carregarInspecoes(estruturaId) {
+  if (navigator.onLine) {
+    await carregarInspecoesServidor(estruturaId);
+  } else if ($('inspectionHistory')) {
+    $('inspectionHistory').textContent =
+      'Sem internet: o histórico já enviado aparece quando houver conexão.';
+  }
+
+  if (!administrador) return;
+
+  const pendentes = (await listarPendentes())
+    .filter(p => p.dados.estrutura_id === estruturaId);
+
+  for (const p of pendentes) {
+    const card = elemento('div');
+    card.className = 'record';
+    card.append(
+      elemento('h3', `⏳ Aguardando envio • ${p.dados.data_inspecao}`),
+      elemento('p', `Responsável: ${p.dados.responsavel || 'Não informado'}`),
+      elemento('p', `Fotos por enviar: ${p.fotos.length}`)
+    );
+    $('inspectionHistory')?.prepend(card);
+  }
+}
+
+async function carregarInspecoesServidor(estruturaId) {
   const historico = $('inspectionHistory');
   if (!historico) return;
 
@@ -1176,6 +1326,32 @@ registrarEvento('inspectionForm', 'submit', async event => {
   };
 
   try {
+    // Inspeção nova: grava primeiro no celular, depois tenta enviar.
+    if (!estavaEditando) {
+      const pendente = montarPendente(dados);
+      await gravarPendente(pendente);
+      limparFormularioInspecao();
+
+      const { erro } = await sincronizarPendentes();
+      const aindaPendente = (await listarPendentes())
+        .some(p => p.id === pendente.id);
+
+      await carregarInspecoes(estruturaSelecionada.id);
+
+      mensagem(
+        'inspectionMsg',
+        !aindaPendente
+          ? 'Inspeção cadastrada com sucesso!'
+          : 'Inspeção guardada no celular. Será enviada quando houver internet.' +
+            (erro && navigator.onLine ? ` Detalhe: ${erro}` : '')
+      );
+      return;
+    }
+
+    if (!navigator.onLine) {
+      throw new Error('Conecte-se à internet para editar uma inspeção.');
+    }
+
     let inspecaoId = inspecaoEditando;
 
     if (estavaEditando) {
@@ -1294,6 +1470,7 @@ registrarEvento('loginBtn', 'click', async () => {
     mensagem('loginMsg', '');
 
     await carregarEstruturas();
+    await sincronizarEAtualizar();
   } catch (error) {
     console.error('Erro no login:', error);
 
@@ -1312,6 +1489,11 @@ registrarEvento('loginBtn', 'click', async () => {
 registrarEvento('logoutBtn', 'click', async () => {
   const botao = $('logoutBtn');
 
+  if (!navigator.onLine) {
+    alert('Sem internet: não saia, ou você não conseguirá entrar de novo.');
+    return;
+  }
+
   if (botao) botao.disabled = true;
 
   try {
@@ -1329,7 +1511,10 @@ registrarEvento('logoutBtn', 'click', async () => {
 
 /* ATUALIZAR LISTA */
 
-registrarEvento('refreshBtn', 'click', carregarEstruturas);
+registrarEvento('refreshBtn', 'click', async () => {
+  await carregarEstruturas();
+  await sincronizarEAtualizar();
+});
 
 /* VOLTAR DA FICHA */
 
@@ -1711,6 +1896,7 @@ async function iniciar() {
     if (usuario) {
       mostrarAplicativo(usuario);
       await carregarEstruturas();
+      await sincronizarEAtualizar();
     } else if (error) {
       throw error;
     } else {
