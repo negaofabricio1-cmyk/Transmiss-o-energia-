@@ -161,6 +161,12 @@ async function verificarConexaoServidor(forcar = false) {
     return servidorDisponivelCache;
   }
 
+  if (!navigator.onLine) {
+    servidorDisponivelCache = false;
+    atualizarEstadoConexao();
+    return false;
+  }
+
   if (verificandoServidor) return verificandoServidor;
 
   verificandoServidor = (async () => {
@@ -173,7 +179,7 @@ async function verificarConexaoServidor(forcar = false) {
 
     try {
       const resposta = await fetch(
-        `${SUPABASE_URL}/auth/v1/health`,
+        `${SUPABASE_URL}/auth/v1/health?t=${Date.now()}`,
         {
           method: 'GET',
           headers: {
@@ -1635,8 +1641,6 @@ async function salvarInspecao(evento) {
     return;
   }
 
-  const conectado = await verificarConexaoServidor(true);
-
   const registro = {
     localId:
       inspecaoEditando?.localId ||
@@ -1658,27 +1662,36 @@ async function salvarInspecao(evento) {
     anomalias_gerais: anomaliasGerais
   };
 
-  if (!conectado) {
+  registro.itens = itens; // inclui as fotos na fila offline
+
+  if (!inspecaoEditando) {
     try {
       await salvarPendente(registro);
-
-      mensagem(
-        'inspectionMsg',
-        'Inspeção salva neste aparelho. Será enviada quando houver conexão.'
-      );
-
-      limparFormularioInspecao();
-
-      await atualizarPainelSincronizacao();
-
     } catch (erro) {
-      mensagem(
-        'inspectionMsg',
-        `Não foi possível salvar offline: ${erro.message}`,
-        true
-      );
+      mensagem('inspectionMsg', `Não foi possível salvar: ${erro.message}`, true);
+      return;
     }
 
+    limparFormularioInspecao();
+    mensagem('inspectionMsg', 'Inspeção salva neste aparelho. Aguardando envio.');
+
+    if (await verificarConexaoServidor(true)) {
+      await sincronizarAgora();
+
+      const fila = await buscarPendentes();
+
+      if (!fila.some(p => p.localId === registro.localId)) {
+        mensagem('inspectionMsg', 'Inspeção salva e enviada com sucesso.');
+      }
+    }
+
+    await atualizarPainelSincronizacao();
+    await carregarInspecoes();
+    return;
+  }
+
+  if (!(await verificarConexaoServidor(true))) {
+    mensagem('inspectionMsg', 'Editar inspeção exige internet.', true);
     return;
   }
 
@@ -1790,42 +1803,53 @@ async function carregarInspecoes() {
 
   if (!area) return;
 
-  if (!(await verificarConexaoServidor())) {
-    area.textContent =
-      'Histórico de inspeções disponível somente com conexão.';
-    return;
+  const chave = `historico-${estruturaAtual.id}`;
+  let salvo = [];
+
+  try {
+    salvo = JSON.parse(localStorage.getItem(chave) || '[]');
+  } catch (erro) {
+    console.warn('Histórico local ilegível:', erro);
   }
 
-  const { data, error } = await supabase
-    .from('inspecoes')
-    .select(`
-      id,
-      estrutura_id,
-      data_inspecao,
-      servico,
-      observacao,
-      usuario_email,
-      created_at,
-      itens_inspecao (
-        id,
-        categoria,
-        condicao,
-        descricao
-      )
-    `)
-    .eq('estrutura_id', estruturaAtual.id)
-    .order('data_inspecao', { ascending: false });
+  let data = salvo;
 
-  if (error) {
-    area.textContent =
-      `Erro ao carregar histórico: ${error.message}`;
-    return;
+  if (await verificarConexaoServidor()) {
+    const resposta = await supabase
+      .from('inspecoes')
+      .select(`
+        id,
+        estrutura_id,
+        data_inspecao,
+        servico,
+        observacao,
+        usuario_email,
+        created_at,
+        itens_inspecao (
+          id,
+          categoria,
+          condicao,
+          descricao
+        )
+      `)
+      .eq('estrutura_id', estruturaAtual.id)
+      .order('data_inspecao', { ascending: false });
+
+    if (!resposta.error) {
+      data = resposta.data || [];
+
+      try {
+        localStorage.setItem(chave, JSON.stringify(data));
+      } catch (erro) {
+        console.warn('Não foi possível guardar o histórico:', erro);
+      }
+    }
   }
 
   area.replaceChildren();
 
   if (!data?.length) {
-    area.textContent = 'Nenhuma inspeção registrada.';
+    area.textContent = 'Nenhuma inspeção disponível.';
     return;
   }
 
@@ -2121,8 +2145,56 @@ async function atualizarPainelSincronizacao() {
   }
 }
 
+async function enviarRegistro(r) {
+  const ok = ({ data, error }) => {
+    if (error) throw error;
+    return data;
+  };
+
+  if (!r.remoteId) {
+    r.remoteId = ok(await supabase.from('inspecoes').insert({
+      estrutura_id: r.estrutura_id,
+      data_inspecao: r.data_inspecao,
+      servico: r.servico,
+      observacao: r.observacao,
+      usuario_email: r.usuario_email
+    }).select('id').single()).id;
+
+    await salvarPendente(r);
+  } else {
+    // limpa um envio que parou no meio
+    ok(await supabase.from('fotos_inspecoes').delete().eq('inspecao_id', r.remoteId));
+    ok(await supabase.from('itens_inspecao').delete().eq('inspecao_id', r.remoteId));
+  }
+
+  for (const item of r.itens || []) {
+    const criado = ok(await supabase.from('itens_inspecao').insert({
+      inspecao_id: r.remoteId,
+      categoria: item.categoria,
+      condicao: item.condicao,
+      descricao: item.descricao
+    }).select('id').single());
+
+    for (const arquivo of item.fotos || []) {
+      const caminho =
+        `inspecoes/${r.remoteId}/${item.categoria}/${crypto.randomUUID()}-${arquivo.name}`;
+
+      ok(await supabase.storage.from(BUCKET).upload(caminho, arquivo));
+      ok(await supabase.from('fotos_inspecoes').insert({
+        inspecao_id: r.remoteId,
+        item_inspecao_id: criado.id,
+        categoria: item.categoria,
+        nome_arquivo: arquivo.name,
+        caminho_arquivo: caminho
+      }));
+    }
+  }
+}
+
 async function sincronizarAgora() {
   const botao = $('syncNowBtn');
+
+  if (botao?.textContent === 'Sincronizando...') return;
 
   if (botao) {
     botao.disabled = true;
@@ -2163,55 +2235,7 @@ async function sincronizarAgora() {
     let enviadas = 0;
 
     for (const registro of pendentes) {
-      const { data, error } = await supabase
-        .from('inspecoes')
-        .insert({
-          estrutura_id: registro.estrutura_id,
-          data_inspecao: registro.data_inspecao,
-          servico: registro.servico,
-          observacao: registro.observacao,
-          usuario_email: registro.usuario_email
-        })
-        .select('id')
-        .single();
-
-      if (error) {
-        console.error('Erro ao sincronizar inspeção:', error);
-
-        mensagem(
-          'syncMsg',
-          `Falha ao sincronizar: ${error.message}`,
-          true
-        );
-        break;
-      }
-
-      let falha = false;
-
-      for (const item of registro.itens || []) {
-        const { error: erroItem } = await supabase
-          .from('itens_inspecao')
-          .insert({
-            inspecao_id: data.id,
-            categoria: item.categoria,
-            condicao: item.condicao,
-            descricao: item.descricao
-          });
-
-        if (erroItem) {
-          falha = true;
-
-          mensagem(
-            'syncMsg',
-            `Falha ao enviar item ${item.categoria}: ${erroItem.message}`,
-            true
-          );
-          break;
-        }
-      }
-
-      if (falha) break;
-
+      await enviarRegistro(registro);
       await excluirPendente(registro.localId);
       enviadas++;
     }
