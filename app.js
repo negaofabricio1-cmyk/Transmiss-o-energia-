@@ -155,16 +155,16 @@ function criarElemento(tag, texto, classe) {
 ===================================================== */
 
 async function verificarConexaoServidor(forcar = false) {
-  const agora = Date.now();
-
-  if (!forcar && agora - ultimaVerificacaoServidor < 5000) {
-    return servidorDisponivelCache;
-  }
-
   if (!navigator.onLine) {
     servidorDisponivelCache = false;
     atualizarEstadoConexao();
     return false;
+  }
+
+  const agora = Date.now();
+
+  if (!forcar && agora - ultimaVerificacaoServidor < 5000) {
+    return servidorDisponivelCache;
   }
 
   if (verificandoServidor) return verificandoServidor;
@@ -1334,7 +1334,13 @@ async function carregarFotografias() {
     .order('criado_em', { ascending: false });
 
   if (error) {
-    mensagem('photoMsg', error.message, true);
+    mensagem(
+      'photoMsg',
+      /failed to fetch/i.test(error.message)
+        ? 'Fotografias precisam de conexão com o servidor.'
+        : error.message,
+      true
+    );
     return;
   }
 
