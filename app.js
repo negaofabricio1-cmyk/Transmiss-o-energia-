@@ -92,56 +92,7 @@ function mostrarAplicativo(usuario) {
     ? 'Administrador conectado'
     : 'Usuário conectado';
 
-  atualizarEstadoConexao();
-}
-
-$('loginBtn').addEventListener('click', async () => {
-  const email = $('email').value.trim();
-  const password = $('password').value;
-  const botao = $('loginBtn');
-
-  if (!email || !password) {
-    mensagem('loginMsg', 'Informe e-mail e senha.', true);
-    return;
-  }
-
-  botao.disabled = true;
-  mensagem('loginMsg', 'Conectando ao Supabase...');
-
-  try {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password
-    });
-
-    if (error) {
-      mensagem('loginMsg', error.message, true);
-      return;
-    }
-
-    if (!data?.user) {
-      mensagem('loginMsg', 'Usuário não retornado pelo servidor.', true);
-      return;
-    }
-
-    mostrarAplicativo(data.user);
-    mensagem('loginMsg', '');
-    await carregarEstruturas();
-
-  } catch (error) {
-    console.error('Erro no login:', error);
-    mensagem(
-      'loginMsg',
-      'Falha de conexão: ' +
-        (error.message || 'Não foi possível acessar o Supabase.'),
-      true
-    );
-  } finally {
-    botao.disabled = false;
-  }
-});
-
-
+  )
 
 function mostrarLogin() {
   usuarioAtual = null;
