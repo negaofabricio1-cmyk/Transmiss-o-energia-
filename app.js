@@ -242,6 +242,8 @@ async function carregarEstruturas() {
   if (lista) lista.textContent = 'Carregando estruturas...';
 
   try {
+    if (!navigator.onLine) throw new Error('Sem internet');
+
     const { data, error } = await supabase
       .from('estruturas')
       .select(`
@@ -1681,6 +1683,25 @@ async function iniciar() {
   try {
     criarCamposCategorias();
     atualizarEstadoConexao();
+
+    // Sem internet: entra direto com o login guardado no aparelho.
+    if (!navigator.onLine) {
+      const salvo = usuarioSalvo();
+
+      if (salvo) {
+        mostrarAplicativo(salvo);
+        await carregarEstruturas();
+      } else {
+        mostrarLogin();
+        mensagem(
+          'loginMsg',
+          'Nenhum login salvo neste aparelho. Conecte-se e entre uma vez.',
+          true
+        );
+      }
+
+      return;
+    }
 
     const { data, error } = await supabase.auth.getSession();
 
