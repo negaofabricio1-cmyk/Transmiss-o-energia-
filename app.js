@@ -144,9 +144,6 @@ $('loginBtn').addEventListener('click', async () => {
     botao.disabled = false;
   }
 });
-
-
-    if (error) {
       mensagem('loginMsg', error.message, true);
       return;
     }
