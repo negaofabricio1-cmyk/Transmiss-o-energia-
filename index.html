@@ -9,7 +9,34 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="style.css">
   <title>Transmissão de Energia</title>
+
+  <style>
+    .session-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 8px;
+    }
+
+    #logoutBtn {
+      display: none;
+      width: auto;
+      min-height: 36px;
+      margin: 0;
+      padding: 8px 14px;
+      font-size: 13px;
+      border-radius: 8px;
+    }
+
+    body:has(#app:not([hidden])) #logoutBtn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+  </style>
 </head>
+
 <body>
 
   <header>
@@ -22,17 +49,27 @@
     </div>
 
     <span class="status" id="connectionStatus">VERIFICANDO</span>
-
   </header>
 
   <main>
 
     <section class="hero">
       <div class="hero-top">
+
         <div>
           <p>SISTEMA OPERACIONAL</p>
           <h1>Gestão de estruturas</h1>
-          <div class="muted" id="session">Não conectado</div>
+
+          <div class="session-actions">
+            <div class="muted" id="session">Não conectado</div>
+
+            <button
+              id="logoutBtn"
+              type="button"
+              class="danger">
+              Sair
+            </button>
+          </div>
         </div>
 
         <div class="menu-container">
@@ -64,6 +101,7 @@
 
           </div>
         </div>
+
       </div>
     </section>
 
@@ -81,12 +119,6 @@
     </section>
 
     <section id="app" hidden>
-
-      <section class="panel">
-        <div class="actions">
-          <button id="logoutBtn" type="button" class="danger">Sair</button>
-        </div>
-      </section>
 
       <section class="panel" id="towerFormPanel">
         <h2 id="towerFormTitle">Cadastrar estrutura</h2>
@@ -135,8 +167,6 @@
         </form>
       </section>
 
-      <!-- Estruturas cadastradas: acessadas pelo menu -->
-
       <section class="panel" id="recordsPanel" hidden>
         <div class="actions">
           <h2>Estruturas cadastradas</h2>
@@ -147,8 +177,6 @@
 
         <div id="records" class="records">Carregando...</div>
       </section>
-
-      <!-- Configurações -->
 
       <section class="panel" id="settingsPanel" hidden>
         <div class="actions">
