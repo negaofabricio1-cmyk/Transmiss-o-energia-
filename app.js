@@ -1079,7 +1079,6 @@ $('inspectionForm').addEventListener('submit', async event => {
 
 $('cancelInspectionBtn').addEventListener('click', limparFormularioInspecao);
 
-/* LOGIN */
 
 $('loginBtn').addEventListener('click', async () => {
   const email = $('email').value.trim();
