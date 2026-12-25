@@ -1885,7 +1885,75 @@ async function salvarInspecao(evento) {
     await limparDadosRelacionadosInspecao(inspecaoId);
 
     // Recria os itens e as fotografias.
-    await inserirItensInspecao(inspecaoId, itens);
+    await async function inserirItensInspecao(inspecaoId, itens) {
+  if (!inspecaoId) {
+    throw new Error('ID da inspeção não informado.');
+  }
+
+  const { data: pai, error: erroPai } = await supabase
+    .from('inspecoes')
+    .select('id')
+    .eq('id', inspecaoId)
+    .maybeSingle();
+
+  if (erroPai) throw erroPai;
+
+  if (!pai) {
+    throw new Error(
+      `A inspeção ${inspecaoId} não existe na tabela inspecoes.`
+    );
+  }
+
+  for (const item of itens || []) {
+    const { data: itemCriado, error: erroItem } = await supabase
+      .from('itens_inspecao')
+      .insert({
+        inspecao_id: pai.id,
+        categoria: item.categoria,
+        condicao: item.condicao,
+        descricao: item.descricao
+      })
+      .select('id')
+      .single();
+
+    if (erroItem) throw erroItem;
+
+    for (const arquivo of item.fotos || []) {
+      const categoriaStorage =
+        normalizarCaminhoStorage(item.categoria);
+
+      const nomeStorage =
+        normalizarCaminhoStorage(obterNomeArquivo(arquivo));
+
+      const caminho =
+        `inspecoes/${pai.id}/${categoriaStorage}/${gerarIdLocal()}-${nomeStorage}`;
+
+      const { error: erroUpload } = await supabase.storage
+        .from(BUCKET)
+        .upload(caminho, arquivo);
+
+      if (erroUpload) throw erroUpload;
+
+      const { error: erroFoto } = await supabase
+        .from('fotos_inspecoes')
+        .insert({
+          inspecao_id: pai.id,
+          item_inspecao_id: itemCriado.id,
+          categoria: item.categoria,
+          nome_arquivo: arquivo.name,
+          caminho_arquivo: caminho
+        });
+
+      if (erroFoto) {
+        await supabase.storage
+          .from(BUCKET)
+          .remove([caminho]);
+
+        throw erroFoto;
+      }
+    }
+  }
+}(inspecaoId, itens);
 
     mensagem(
       'inspectionMsg',
@@ -1947,7 +2015,14 @@ async function inserirItensInspecao(inspecaoId, itens) {
 
     for (const arquivo of item.fotos || []) {
       const caminho =
-        `inspecoes/${pai.id}/${item.categoria}/${gerarIdLocal()}-${obterNomeArquivo(arquivo)}`;
+        `inspecoes/${pai.id}/${item.categoria}/${gerarIdLocal()}-${obterNomeArquivo(arquivo)}`;function normalizarCaminhoStorage(valor) {
+  return String(valor || 'arquivo')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^[_-]+|[_-]+$/g, '') || 'arquivo';
+}
 
       const { error: erroUpload } = await supabase.storage
         .from(BUCKET)
