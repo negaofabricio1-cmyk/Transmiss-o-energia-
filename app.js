@@ -71,11 +71,32 @@ function dataLocalISO() {
   return `${ano}-${mes}-${dia}`;
 }
 
+
 function mostrarAplicativo(usuario) {
   usuarioAtual = usuario;
   administrador = usuario?.app_metadata?.role === 'admin';
 
+  $('login').hidden = true;
+  $('app').hidden = false;
+  $('detailPanel').hidden = true;
+
+  $('photoAccessMsg').textContent = administrador
+    ? 'Você pode cadastrar e excluir fotografias.'
+    : 'Acesso às fotografias restrito ao administrador.';
+
+  $('photoAdmin').hidden = !administrador;
+  $('inspectionAdmin').hidden = !administrador;
+
+  $('session').textContent = administrador
+    ? 'Administrador conectado'
+    : 'Usuário conectado';
+
+  atualizarEstadoConexao();
+}
+
+
   
+
 $('loginBtn').addEventListener('click', async () => {
   const email = $('email').value.trim();
   const password = $('password').value;
@@ -94,6 +115,28 @@ $('loginBtn').addEventListener('click', async () => {
       email,
       password
     });
+
+    if (error) {
+      mensagem('loginMsg', error.message, true);
+      return;
+    }
+
+    mostrarAplicativo(data.user);
+    await carregarEstruturas();
+
+  } catch (error) {
+    console.error('Falha no login:', error);
+    mensagem(
+      'loginMsg',
+      'Falha de conexão: ' +
+        (error.message || 'Não foi possível acessar o Supabase.'),
+      true
+    );
+  } finally {
+    botao.disabled = false;
+  }
+});
+
 
     if (error) {
       mensagem('loginMsg', error.message, true);
@@ -1298,12 +1341,12 @@ window.addEventListener('offline', () => {
   if (usuarioAtual) carregarEstruturas();
 });
 
-iniciar();
-
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(error => {
-      console.error('Erro no Service Worker:', error);
-    });
-  });
-}
+iniciar().catch(error => {
+  console.error('Erro ao iniciar aplicativo:', error);
+  mensagem(
+    'loginMsg',
+    'Erro ao iniciar: ' + (error.message || 'Falha de conexão.'),
+    true
+  );
+  mostrarLogin();
+});
