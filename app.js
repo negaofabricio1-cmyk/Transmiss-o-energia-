@@ -72,6 +72,7 @@ function dataLocalISO() {
 }
 
 
+
 function mostrarAplicativo(usuario) {
   usuarioAtual = usuario;
   administrador = usuario?.app_metadata?.role === 'admin';
@@ -93,6 +94,9 @@ function mostrarAplicativo(usuario) {
 
   atualizarEstadoConexao();
 }
+
+/* LOGIN */
+
 $('loginBtn').addEventListener('click', async () => {
   const email = $('email').value.trim();
   const password = $('password').value;
@@ -138,25 +142,7 @@ $('loginBtn').addEventListener('click', async () => {
     botao.disabled = false;
   }
 });
-      mensagem('loginMsg', error.message, true);
-      return;
-    }
 
-    mostrarAplicativo(data.user);
-    await carregarEstruturas();
-
-  } catch (error) {
-    console.error('Falha no login:', error);
-    mensagem(
-      'loginMsg',
-      'Falha de conexão: ' +
-        (error.message || 'Não foi possível acessar o Supabase.'),
-      true
-    );
-  } finally {
-    botao.disabled = false;
-  }
-});
 
 
 function mostrarLogin() {
