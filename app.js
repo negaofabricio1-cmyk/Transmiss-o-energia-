@@ -5,7 +5,19 @@ import {
 } from './config.js';
 import * as offlineDB from './offline-db.js';
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: false
+  },
+  global: {
+    headers: {
+      apikey: SUPABASE_PUBLISHABLE_KEY
+    }
+  }
+});
+
 const BUCKET = 'fotos-estruturas';
 const $ = id => document.getElementById(id);
 
@@ -18,17 +30,24 @@ const CATEGORIAS = [
   'Acessórios'
 ];
 
+const DB_FILA = 'transmissao-energia-fila';
+const STORE_FILA = 'pendentes';
+
 let usuarioAtual = null;
 let estruturaAtual = null;
 let estruturaEditando = null;
 let inspecaoEditando = null;
 let estruturas = [];
+
 let servidorDisponivelCache = false;
 let ultimaVerificacaoServidor = 0;
 let verificandoServidor = null;
 
-const DB_FILA = 'transmissao-energia-fila';
-const STORE_FILA = 'pendentes';
+function gerarId() {
+  return crypto.randomUUID
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
 
 function administrador() {
   return usuarioAtual?.app_metadata?.role === 'admin';
@@ -37,6 +56,7 @@ function administrador() {
 function mensagem(id, texto, erro = false) {
   const elemento = $(id);
   if (!elemento) return;
+
   elemento.textContent = texto || '';
   elemento.classList.toggle('error', erro);
 }
@@ -48,6 +68,10 @@ function ordenarEstruturas(lista) {
     })
   );
 }
+
+/* =====================================================
+   CONEXÃO COM O SUPABASE
+===================================================== */
 
 async function verificarConexaoServidor(forcar = false) {
   const agora = Date.now();
@@ -80,7 +104,7 @@ async function verificarConexaoServidor(forcar = false) {
 
       servidorDisponivelCache = resposta.ok;
     } catch (erro) {
-      console.warn('Falha ao verificar conexão:', erro);
+      console.warn('Falha ao verificar servidor:', erro);
       servidorDisponivelCache = false;
     } finally {
       clearTimeout(limite);
@@ -108,6 +132,10 @@ function atualizarEstadoConexao() {
   }
 }
 
+/* =====================================================
+   BANCO LOCAL DE PENDÊNCIAS
+===================================================== */
+
 function abrirBancoFila() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_FILA, 1);
@@ -132,6 +160,7 @@ async function salvarPendente(registro) {
 
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_FILA, 'readwrite');
+
     tx.objectStore(STORE_FILA).put(registro);
 
     tx.oncomplete = () => {
@@ -140,6 +169,12 @@ async function salvarPendente(registro) {
     };
 
     tx.onerror = () => {
+      const erro = tx.error;
+      db.close();
+      reject(erro);
+    };
+
+    tx.onabort = () => {
       const erro = tx.error;
       db.close();
       reject(erro);
@@ -173,6 +208,7 @@ async function excluirPendente(localId) {
 
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_FILA, 'readwrite');
+
     tx.objectStore(STORE_FILA).delete(localId);
 
     tx.oncomplete = () => {
@@ -187,6 +223,10 @@ async function excluirPendente(localId) {
     };
   });
 }
+
+/* =====================================================
+   ARMAZENAMENTO LOCAL DE ESTRUTURAS
+===================================================== */
 
 async function buscarEstruturasLocais() {
   try {
@@ -216,22 +256,35 @@ async function salvarEstruturasLocais(lista) {
   }
 }
 
+/* =====================================================
+   LOGIN E SESSÃO
+===================================================== */
+
 function mostrarLogin() {
-  $('login').hidden = false;
-  $('app').hidden = true;
-  $('detailPanel').hidden = true;
-  $('session').textContent = 'Não conectado';
+  if ($('login')) $('login').hidden = false;
+  if ($('app')) $('app').hidden = true;
+  if ($('detailPanel')) $('detailPanel').hidden = true;
+
+  if ($('session')) {
+    $('session').textContent = 'Não conectado';
+  }
 }
 
 function mostrarAplicacao() {
-  $('login').hidden = true;
-  $('app').hidden = false;
-  $('detailPanel').hidden = true;
+  if ($('login')) $('login').hidden = true;
+  if ($('app')) $('app').hidden = false;
+  if ($('detailPanel')) $('detailPanel').hidden = true;
 
   const nome = usuarioAtual?.email || 'Usuário';
-  $('session').textContent = `${nome} — ${
-    administrador() ? 'Administrador conectado' : 'Usuário conectado'
-  }`;
+
+  if ($('session')) {
+    $('session').textContent =
+      `${nome} — ${
+        administrador()
+          ? 'Administrador conectado'
+          : 'Usuário conectado'
+      }`;
+  }
 
   configurarPermissoes();
 }
@@ -239,11 +292,13 @@ function mostrarAplicacao() {
 function configurarPermissoes() {
   const admin = administrador();
 
-  const photoAdmin = $('photoAdmin');
-  const inspectionAdmin = $('inspectionAdmin');
+  if ($('photoAdmin')) {
+    $('photoAdmin').hidden = !admin;
+  }
 
-  if (photoAdmin) photoAdmin.hidden = !admin;
-  if (inspectionAdmin) inspectionAdmin.hidden = !admin;
+  if ($('inspectionAdmin')) {
+    $('inspectionAdmin').hidden = !admin;
+  }
 
   mensagem(
     'photoAccessMsg',
@@ -257,8 +312,8 @@ function configurarPermissoes() {
 }
 
 async function entrar() {
-  const email = $('email').value.trim();
-  const senha = $('password').value;
+  const email = $('email')?.value.trim();
+  const senha = $('password')?.value;
 
   if (!email || !senha) {
     mensagem('loginMsg', 'Informe o e-mail e a senha.', true);
@@ -266,27 +321,75 @@ async function entrar() {
   }
 
   const botao = $('loginBtn');
-  botao.disabled = true;
-  botao.textContent = 'Entrando...';
 
+  if (botao) {
+    botao.disabled = true;
+    botao.textContent = 'Entrando...';
+  }
+
+  mensagem('loginMsg', 'Verificando acesso...');
+
+  let dadosLogin;
+
+  // ETAPA 1 — AUTENTICAÇÃO
   try {
-    const { data, error } = await supabase.auth.signInWithPassword({
+    const resultado = await supabase.auth.signInWithPassword({
       email,
       password: senha
     });
 
-    if (error) throw error;
+    if (resultado.error) throw resultado.error;
 
-    usuarioAtual = data.user;
+    dadosLogin = resultado.data;
+
+    if (!dadosLogin?.user) {
+      throw new Error('O Supabase não retornou os dados do usuário.');
+    }
+
+    usuarioAtual = dadosLogin.user;
     mostrarAplicacao();
 
-    await carregarEstruturas();
+    mensagem('loginMsg', '');
   } catch (erro) {
-    mensagem('loginMsg', erro.message || 'Não foi possível entrar.', true);
-  } finally {
-    botao.disabled = false;
-    botao.textContent = 'Entrar';
+    console.error('Erro de autenticação:', erro);
+
+    mensagem(
+      'loginMsg',
+      `Falha no login: ${erro.message || 'Não foi possível autenticar.'}`,
+      true
+    );
+
+    if (botao) {
+      botao.disabled = false;
+      botao.textContent = 'Entrar';
+    }
+
+    return;
   }
+
+  // ETAPA 2 — CARREGAMENTO APÓS O LOGIN
+  try {
+    mensagem('loginMsg', 'Login realizado. Carregando estruturas...');
+
+    await carregarEstruturas();
+
+    mensagem('loginMsg', '');
+  } catch (erro) {
+    console.error('Erro após autenticação:', erro);
+
+    mensagem(
+      'loginMsg',
+      `Login realizado, mas houve falha no carregamento: ${erro.message}`,
+      true
+    );
+  } finally {
+    if (botao) {
+      botao.disabled = false;
+      botao.textContent = 'Entrar';
+    }
+  }
+
+  atualizarPainelSincronizacao();
 }
 
 async function sair() {
@@ -306,58 +409,80 @@ async function sair() {
 
   usuarioAtual = null;
   estruturaAtual = null;
+  estruturaEditando = null;
+  inspecaoEditando = null;
+
   mostrarLogin();
 }
 
+/* =====================================================
+   CARREGAMENTO DAS ESTRUTURAS
+===================================================== */
+
 async function carregarEstruturas() {
   const area = $('records');
-  area.textContent = 'Carregando estruturas...';
 
-  const conectado = await verificarConexaoServidor();
-
-  if (conectado) {
-    const { data, error } = await supabase
-      .from('estruturas')
-      .select(`
-        id,
-        numero,
-        tipo,
-        latitude,
-        longitude,
-        linha_id,
-        created_at,
-        linhas_transmissao (
-          nome,
-          tensao_kv
-        )
-      `)
-      .order('numero');
-
-    if (!error) {
-      estruturas = ordenarEstruturas(data || []);
-      await salvarEstruturasLocais(estruturas);
-      renderizarEstruturas();
-      return;
-    }
-
-    console.error('Erro ao carregar estruturas:', error);
+  if (area) {
+    area.textContent = 'Carregando estruturas...';
   }
 
-  estruturas = ordenarEstruturas(await buscarEstruturasLocais());
+  const conectado = await verificarConexaoServidor(true);
+
+  if (conectado) {
+    try {
+      const { data, error } = await supabase
+        .from('estruturas')
+        .select(`
+          id,
+          numero,
+          tipo,
+          latitude,
+          longitude,
+          linha_id,
+          created_at,
+          linhas_transmissao (
+            nome,
+            tensao_kv
+          )
+        `)
+        .order('numero');
+
+      if (error) throw error;
+
+      estruturas = ordenarEstruturas(data || []);
+
+      await salvarEstruturasLocais(estruturas);
+      renderizarEstruturas();
+
+      return;
+    } catch (erro) {
+      console.error('Erro ao consultar estruturas:', erro);
+    }
+  }
+
+  estruturas = ordenarEstruturas(
+    await buscarEstruturasLocais()
+  );
+
   renderizarEstruturas();
 
-  if (estruturas.length) {
-    area.insertAdjacentHTML(
-      'afterbegin',
-      '<p class="muted-dark">Modo offline: exibindo estruturas salvas neste aparelho.</p>'
-    );
-  } else {
-    area.textContent = 'Nenhuma estrutura disponível neste aparelho.';
+  if (area && estruturas.length) {
+    const aviso = document.createElement('p');
+    aviso.className = 'muted-dark';
+    aviso.textContent =
+      'Modo offline: exibindo estruturas salvas neste aparelho.';
+
+    area.prepend(aviso);
+  } else if (area && !estruturas.length) {
+    area.textContent =
+      'Nenhuma estrutura disponível neste aparelho.';
   }
 }
 
 function renderizarEstruturas() {
   const area = $('records');
+  if (!area) return;
+
   area.replaceChildren();
 
   if (!estruturas.length) {
@@ -374,7 +499,8 @@ function renderizarEstruturas() {
 
     const linha = document.createElement('p');
     linha.textContent =
-      estrutura.linhas_transmissao?.nome || 'Linha não identificada';
+      estrutura.linhas_transmissao?.nome ||
+      'Linha não identificada';
 
     const tipo = document.createElement('p');
     tipo.textContent = estrutura.tipo || '';
@@ -388,10 +514,15 @@ function renderizarEstruturas() {
 
     if (administrador()) {
       const editar = document.createElement('button');
+
       editar.type = 'button';
       editar.className = 'secondary';
       editar.textContent = 'Editar estrutura';
-      editar.addEventListener('click', () => iniciarEdicaoEstrutura(estrutura));
+
+      editar.addEventListener('click', () =>
+        iniciarEdicaoEstrutura(estrutura)
+      );
+
       card.appendChild(editar);
     }
 
@@ -399,13 +530,19 @@ function renderizarEstruturas() {
   });
 }
 
+/* =====================================================
+   FICHA DA ESTRUTURA
+===================================================== */
+
 function abrirFicha(estrutura) {
   estruturaAtual = estrutura;
 
   $('app').hidden = true;
   $('detailPanel').hidden = false;
 
-  const linha = estrutura.linhas_transmissao?.nome || 'Não identificada';
+  const linha =
+    estrutura.linhas_transmissao?.nome || 'Não identificada';
+
   const tensao = estrutura.linhas_transmissao?.tensao_kv;
 
   $('detailInfo').replaceChildren();
@@ -414,9 +551,9 @@ function abrirFicha(estrutura) {
     `Estrutura: ${estrutura.numero}`,
     `Linha: ${linha}`,
     `Tensão: ${tensao ? `${tensao} kV` : 'Não informada'}`,
-    `Tipo: ${estrutura.tipo}`,
-    `Latitude: ${estrutura.latitude}`,
-    `Longitude: ${estrutura.longitude}`
+    `Tipo: ${estrutura.tipo || 'Não informado'}`,
+    `Latitude: ${estrutura.latitude ?? 'Não informada'}`,
+    `Longitude: ${estrutura.longitude ?? 'Não informada'}`
   ];
 
   dados.forEach(texto => {
@@ -425,8 +562,11 @@ function abrirFicha(estrutura) {
     $('detailInfo').appendChild(p);
   });
 
-  $('photoGallery').replaceChildren();
-  $('inspectionHistory').textContent = '';
+  $('photoGallery')?.replaceChildren();
+
+  if ($('inspectionHistory')) {
+    $('inspectionHistory').textContent = '';
+  }
 
   if (administrador()) {
     carregarFotografias();
@@ -437,8 +577,10 @@ function abrirFicha(estrutura) {
 function voltarLista() {
   $('detailPanel').hidden = true;
   $('app').hidden = false;
+
   estruturaAtual = null;
   inspecaoEditando = null;
+
   limparFormularioInspecao();
 }
 
@@ -448,7 +590,14 @@ function abrirMapa() {
   const lat = Number(estruturaAtual.latitude);
   const lon = Number(estruturaAtual.longitude);
 
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    lat < -90 ||
+    lat > 90 ||
+    lon < -180 ||
+    lon > 180
+  ) {
     alert('Coordenadas inválidas.');
     return;
   }
@@ -460,16 +609,21 @@ function abrirMapa() {
   );
 }
 
+/* =====================================================
+   CADASTRO DE LINHAS DE TRANSMISSÃO
+===================================================== */
+
 function configurarCadastroLinhas() {
+  const campoLinha = $('linha');
+  if (!campoLinha) return;
+
   if ($('lineAdminBox')) {
     $('lineAdminBox').hidden = !administrador();
     return;
   }
 
-  const campoLinha = $('linha');
-  if (!campoLinha) return;
-
   const caixa = document.createElement('div');
+
   caixa.id = 'lineAdminBox';
   caixa.className = 'line-admin-box';
   caixa.hidden = !administrador();
@@ -517,21 +671,33 @@ function configurarCadastroLinhas() {
 }
 
 async function cadastrarLinha() {
-  const nome = $('novaLinhaNome').value.trim();
-  const tensao = Number($('novaLinhaTensao').value);
+  const nome = $('novaLinhaNome')?.value.trim();
+  const tensao = Number($('novaLinhaTensao')?.value);
 
   if (!nome || !Number.isFinite(tensao) || tensao <= 0) {
-    mensagem('novaLinhaMsg', 'Informe o nome e a tensão da linha.', true);
+    mensagem(
+      'novaLinhaMsg',
+      'Informe o nome e a tensão da linha.',
+      true
+    );
     return;
   }
 
   if (!administrador()) {
-    mensagem('novaLinhaMsg', 'Somente o administrador pode cadastrar linhas.', true);
+    mensagem(
+      'novaLinhaMsg',
+      'Somente o administrador pode cadastrar linhas.',
+      true
+    );
     return;
   }
 
   if (!(await verificarConexaoServidor(true))) {
-    mensagem('novaLinhaMsg', 'Sem conexão com o servidor.', true);
+    mensagem(
+      'novaLinhaMsg',
+      'Sem conexão com o servidor.',
+      true
+    );
     return;
   }
 
@@ -548,7 +714,12 @@ async function cadastrarLinha() {
 
   if (existente) {
     $('linha').value = existente.nome;
-    mensagem('novaLinhaMsg', 'Esta linha já está cadastrada.');
+
+    mensagem(
+      'novaLinhaMsg',
+      'Esta linha já está cadastrada.'
+    );
+
     return;
   }
 
@@ -570,15 +741,32 @@ async function cadastrarLinha() {
   $('novaLinhaNome').value = '';
   $('novaLinhaTensao').value = '';
 
-  mensagem('novaLinhaMsg', 'Linha cadastrada com sucesso.');
+  mensagem(
+    'novaLinhaMsg',
+    'Linha cadastrada com sucesso.'
+  );
 }
 
+/* =====================================================
+   CADASTRO E EDIÇÃO DE ESTRUTURAS
+===================================================== */
+
 function limparFormularioEstrutura() {
-  $('towerForm').reset();
+  $('towerForm')?.reset();
+
   estruturaEditando = null;
-  $('towerFormTitle').textContent = 'Cadastrar estrutura';
-  $('saveTowerBtn').textContent = 'Salvar estrutura';
-  $('cancelTowerEditBtn').hidden = true;
+
+  if ($('towerFormTitle')) {
+    $('towerFormTitle').textContent = 'Cadastrar estrutura';
+  }
+
+  if ($('saveTowerBtn')) {
+    $('saveTowerBtn').textContent = 'Salvar estrutura';
+  }
+
+  if ($('cancelTowerEditBtn')) {
+    $('cancelTowerEditBtn').hidden = true;
+  }
 }
 
 async function iniciarEdicaoEstrutura(estrutura) {
@@ -591,26 +779,44 @@ async function iniciarEdicaoEstrutura(estrutura) {
 
   estruturaEditando = estrutura;
 
-  $('towerFormTitle').textContent = `Editar estrutura ${estrutura.numero}`;
+  $('towerFormTitle').textContent =
+    `Editar estrutura ${estrutura.numero}`;
+
   $('numero').value = estrutura.numero;
-  $('linha').value = estrutura.linhas_transmissao?.nome || '';
-  $('tipo').value = estrutura.tipo;
-  $('lat').value = estrutura.latitude;
-  $('lon').value = estrutura.longitude;
+  $('linha').value =
+    estrutura.linhas_transmissao?.nome || '';
+
+  $('tipo').value = estrutura.tipo || '';
+  $('lat').value = estrutura.latitude ?? '';
+  $('lon').value = estrutura.longitude ?? '';
+
   $('saveTowerBtn').textContent = 'Salvar alterações';
   $('cancelTowerEditBtn').hidden = false;
 
   $('detailPanel').hidden = true;
   $('app').hidden = false;
-  $('towerForm').scrollIntoView({ behavior: 'smooth' });
+
+  $('towerForm').scrollIntoView({
+    behavior: 'smooth'
+  });
 }
 
 async function salvarEstrutura(evento) {
   evento.preventDefault();
 
+  if (!administrador()) {
+    mensagem(
+      'formMsg',
+      'Somente o administrador pode cadastrar ou editar estruturas.',
+      true
+    );
+    return;
+  }
+
   const numero = $('numero').value.trim();
   const nomeLinha = $('linha').value.trim();
   const tipo = $('tipo').value;
+
   const latitude = Number($('lat').value);
   const longitude = Number($('lon').value);
 
@@ -632,65 +838,68 @@ async function salvarEstrutura(evento) {
   }
 
   if (!(await verificarConexaoServidor(true))) {
-    mensagem('formMsg', 'Sem conexão com o servidor. Não é possível salvar estruturas offline.', true);
-    return;
-  }
-
-  const { data: linha, error: erroLinha } = await supabase
-    .from('linhas_transmissao')
-    .select('id')
-    .eq('nome', nomeLinha)
-    .maybeSingle();
-
-  if (erroLinha) {
-    mensagem('formMsg', erroLinha.message, true);
-    return;
-  }
-
-  if (!linha) {
     mensagem(
       'formMsg',
-      'Linha não cadastrada. Peça ao administrador para cadastrá-la.',
+      'Sem conexão com o servidor. Não é possível salvar estruturas offline.',
       true
     );
     return;
   }
 
-  const registro = {
-    numero,
-    tipo,
-    latitude,
-    longitude,
-    linha_id: linha.id
-  };
+  try {
+    const { data: linha, error: erroLinha } = await supabase
+      .from('linhas_transmissao')
+      .select('id')
+      .eq('nome', nomeLinha)
+      .maybeSingle();
 
-  let resultado;
+    if (erroLinha) throw erroLinha;
 
-  if (estruturaEditando) {
-    resultado = await supabase
-      .from('estruturas')
-      .update(registro)
-      .eq('id', estruturaEditando.id);
-  } else {
-    resultado = await supabase
-      .from('estruturas')
-      .insert(registro);
+    if (!linha) {
+      mensagem(
+        'formMsg',
+        'Linha não cadastrada. Cadastre a linha antes de salvar a estrutura.',
+        true
+      );
+      return;
+    }
+
+    const registro = {
+      numero,
+      tipo,
+      latitude,
+      longitude,
+      linha_id: linha.id
+    };
+
+    let resultado;
+
+    if (estruturaEditando) {
+      resultado = await supabase
+        .from('estruturas')
+        .update(registro)
+        .eq('id', estruturaEditando.id);
+    } else {
+      resultado = await supabase
+        .from('estruturas')
+        .insert(registro);
+    }
+
+    if (resultado.error) throw resultado.error;
+
+    mensagem(
+      'formMsg',
+      estruturaEditando
+        ? 'Estrutura atualizada com sucesso.'
+        : 'Estrutura cadastrada com sucesso.'
+    );
+
+    limparFormularioEstrutura();
+    await carregarEstruturas();
+  } catch (erro) {
+    console.error('Erro ao salvar estrutura:', erro);
+    mensagem('formMsg', erro.message, true);
   }
-
-  if (resultado.error) {
-    mensagem('formMsg', resultado.error.message, true);
-    return;
-  }
-
-  mensagem(
-    'formMsg',
-    estruturaEditando
-      ? 'Estrutura atualizada com sucesso.'
-      : 'Estrutura cadastrada com sucesso.'
-  );
-
-  limparFormularioEstrutura();
-  await carregarEstruturas();
 }
 
 function usarGPS() {
@@ -705,10 +914,15 @@ function usarGPS() {
     posicao => {
       $('lat').value = posicao.coords.latitude;
       $('lon').value = posicao.coords.longitude;
+
       mensagem('formMsg', 'Localização obtida.');
     },
     erro => {
-      mensagem('formMsg', `Erro ao obter GPS: ${erro.message}`, true);
+      mensagem(
+        'formMsg',
+        `Erro ao obter GPS: ${erro.message}`,
+        true
+      );
     },
     {
       enableHighAccuracy: true,
@@ -717,58 +931,70 @@ function usarGPS() {
   );
 }
 
+/* =====================================================
+   FOTOGRAFIAS DAS ESTRUTURAS
+===================================================== */
+
 async function carregarFotografias() {
   if (!administrador() || !estruturaAtual) return;
 
   if (!(await verificarConexaoServidor())) {
-    mensagem('photoMsg', 'Fotografias precisam de conexão com o servidor.');
+    mensagem(
+      'photoMsg',
+      'Fotografias precisam de conexão com o servidor.'
+    );
     return;
   }
 
-  const { data, error } = await supabase
-    .from('fotos_estruturas')
-    .select('*')
-    .eq('estrutura_id', estruturaAtual.id)
-    .order('criado_em', { ascending: false });
+  try {
+    const { data, error } = await supabase
+      .from('fotos_estruturas')
+      .select('*')
+      .eq('estrutura_id', estruturaAtual.id)
+      .order('criado_em', { ascending: false });
 
-  if (error) {
-    mensagem('photoMsg', error.message, true);
-    return;
-  }
+    if (error) throw error;
 
-  const galeria = $('photoGallery');
-  galeria.replaceChildren();
+    const galeria = $('photoGallery');
+    galeria.replaceChildren();
 
-  for (const foto of data || []) {
-    const { data: urlData, error: erroUrl } = await supabase.storage
-      .from(BUCKET)
-      .createSignedUrl(foto.caminho_arquivo, 3600);
+    for (const foto of data || []) {
+      const { data: urlData, error: erroUrl } =
+        await supabase.storage
+          .from(BUCKET)
+          .createSignedUrl(foto.caminho_arquivo, 3600);
 
-    if (erroUrl) continue;
+      if (erroUrl) continue;
 
-    const bloco = document.createElement('div');
-    bloco.className = 'photo-item';
+      const bloco = document.createElement('div');
+      bloco.className = 'photo-item';
 
-    const imagem = document.createElement('img');
-    imagem.src = urlData.signedUrl;
-    imagem.alt = foto.nome_arquivo || 'Fotografia da estrutura';
-    imagem.loading = 'lazy';
+      const imagem = document.createElement('img');
+      imagem.src = urlData.signedUrl;
+      imagem.alt = foto.nome_arquivo || 'Fotografia da estrutura';
+      imagem.loading = 'lazy';
 
-    const nome = document.createElement('p');
-    nome.textContent = foto.nome_arquivo || 'Fotografia';
+      const nome = document.createElement('p');
+      nome.textContent = foto.nome_arquivo || 'Fotografia';
 
-    const excluir = document.createElement('button');
-    excluir.type = 'button';
-    excluir.className = 'danger';
-    excluir.textContent = 'Excluir fotografia';
-    excluir.addEventListener('click', () => excluirFotografia(foto));
+      const excluir = document.createElement('button');
+      excluir.type = 'button';
+      excluir.className = 'danger';
+      excluir.textContent = 'Excluir fotografia';
 
-    bloco.append(imagem, nome, excluir);
-    galeria.appendChild(bloco);
-  }
+      excluir.addEventListener('click', () =>
+        excluirFotografia(foto)
+      );
 
-  if (!data?.length) {
-    galeria.textContent = 'Nenhuma fotografia cadastrada.';
+      bloco.append(imagem, nome, excluir);
+      galeria.appendChild(bloco);
+    }
+
+    if (!data?.length) {
+      galeria.textContent = 'Nenhuma fotografia cadastrada.';
+    }
+  } catch (erro) {
+    mensagem('photoMsg', erro.message, true);
   }
 }
 
@@ -789,73 +1015,76 @@ async function enviarFotografias() {
 
   mensagem('photoMsg', 'Enviando fotografias...');
 
-  for (const arquivo of arquivos) {
-    const caminho =
-      `${estruturaAtual.id}/${Date.now()}-${crypto.randomUUID()}-${arquivo.name}`;
+  try {
+    for (const arquivo of arquivos) {
+      const caminho =
+        `${estruturaAtual.id}/${Date.now()}-${gerarId()}-${arquivo.name}`;
 
-    const { error: erroUpload } = await supabase.storage
-      .from(BUCKET)
-      .upload(caminho, arquivo);
+      const { error: erroUpload } = await supabase.storage
+        .from(BUCKET)
+        .upload(caminho, arquivo);
 
-    if (erroUpload) {
-      mensagem('photoMsg', erroUpload.message, true);
-      return;
+      if (erroUpload) throw erroUpload;
+
+      const { error: erroRegistro } = await supabase
+        .from('fotos_estruturas')
+        .insert({
+          estrutura_id: estruturaAtual.id,
+          nome_arquivo: arquivo.name,
+          caminho_arquivo: caminho
+        });
+
+      if (erroRegistro) throw erroRegistro;
     }
 
-    const { error: erroRegistro } = await supabase
-      .from('fotos_estruturas')
-      .insert({
-        estrutura_id: estruturaAtual.id,
-        nome_arquivo: arquivo.name,
-        caminho_arquivo: caminho
-      });
+    $('photoInput').value = '';
 
-    if (erroRegistro) {
-      mensagem(
-        'photoMsg',
-        `Arquivo enviado, mas não foi possível registrar: ${erroRegistro.message}`,
-        true
-      );
-      return;
-    }
+    mensagem(
+      'photoMsg',
+      'Fotografias enviadas com sucesso.'
+    );
+
+    await carregarFotografias();
+  } catch (erro) {
+    mensagem('photoMsg', erro.message, true);
   }
-
-  $('photoInput').value = '';
-  mensagem('photoMsg', 'Fotografias enviadas com sucesso.');
-  await carregarFotografias();
 }
 
 async function excluirFotografia(foto) {
   if (!administrador()) return;
 
-  if (!confirm(`Excluir a fotografia "${foto.nome_arquivo}"?`)) return;
+  if (!confirm(`Excluir a fotografia "${foto.nome_arquivo}"?`)) {
+    return;
+  }
 
   if (!(await verificarConexaoServidor(true))) {
     alert('Sem conexão com o servidor.');
     return;
   }
 
-  const { error: erroStorage } = await supabase.storage
-    .from(BUCKET)
-    .remove([foto.caminho_arquivo]);
+  try {
+    const { error: erroStorage } = await supabase.storage
+      .from(BUCKET)
+      .remove([foto.caminho_arquivo]);
 
-  if (erroStorage) {
-    alert(erroStorage.message);
-    return;
+    if (erroStorage) throw erroStorage;
+
+    const { error } = await supabase
+      .from('fotos_estruturas')
+      .delete()
+      .eq('id', foto.id);
+
+    if (error) throw error;
+
+    await carregarFotografias();
+  } catch (erro) {
+    alert(erro.message);
   }
-
-  const { error } = await supabase
-    .from('fotos_estruturas')
-    .delete()
-    .eq('id', foto.id);
-
-  if (error) {
-    alert(error.message);
-    return;
-  }
-
-  await carregarFotografias();
 }
+
+/* =====================================================
+   CAMPOS DAS CATEGORIAS DE INSPEÇÃO
+===================================================== */
 
 function criarCamposCategorias() {
   const area = $('categoryFields');
@@ -872,6 +1101,7 @@ function criarCamposCategorias() {
 
     const select = document.createElement('select');
     select.id = `condicao_${categoria}`;
+
     select.innerHTML = `
       <option value="">Condição</option>
       <option value="Boa">Boa</option>
@@ -922,9 +1152,17 @@ function limparFormularioInspecao() {
 
   inspecaoEditando = null;
 
-  $('inspectionFormTitle').textContent = 'Nova inspeção';
-  $('saveInspectionBtn').textContent = 'Salvar inspeção';
-  $('cancelInspectionBtn').hidden = true;
+  if ($('inspectionFormTitle')) {
+    $('inspectionFormTitle').textContent = 'Nova inspeção';
+  }
+
+  if ($('saveInspectionBtn')) {
+    $('saveInspectionBtn').textContent = 'Salvar inspeção';
+  }
+
+  if ($('cancelInspectionBtn')) {
+    $('cancelInspectionBtn').hidden = true;
+  }
 }
 
 function coletarItensInspecao() {
@@ -953,6 +1191,10 @@ function coletarFotosInspecao() {
   return fotos;
 }
 
+/* =====================================================
+   SALVAR INSPEÇÕES
+===================================================== */
+
 async function salvarInspecao(evento) {
   evento.preventDefault();
 
@@ -962,7 +1204,11 @@ async function salvarInspecao(evento) {
   const responsavel = $('inspectionResponsible').value.trim();
 
   if (!data || !responsavel) {
-    mensagem('inspectionMsg', 'Informe a data e o responsável.', true);
+    mensagem(
+      'inspectionMsg',
+      'Informe a data e o responsável.',
+      true
+    );
     return;
   }
 
@@ -985,21 +1231,28 @@ async function salvarInspecao(evento) {
   }
 
   const pendente = {
-    localId: crypto.randomUUID(),
+    localId: gerarId(),
     registro,
     itens,
-    fotos: [],
+    fotos,
     criadoLocalmente: new Date().toISOString()
   };
 
   try {
     await salvarPendente(pendente);
   } catch (erro) {
-    mensagem('inspectionMsg', `Erro ao salvar localmente: ${erro.message}`, true);
+    mensagem(
+      'inspectionMsg',
+      `Erro ao salvar localmente: ${erro.message}`,
+      true
+    );
     return;
   }
 
-  mensagem('inspectionMsg', 'Inspeção salva neste aparelho. Tentando sincronizar...');
+  mensagem(
+    'inspectionMsg',
+    'Inspeção salva neste aparelho. Tentando sincronizar...'
+  );
 
   if (await verificarConexaoServidor(true)) {
     const resultado = await sincronizarPendentes();
@@ -1007,89 +1260,104 @@ async function salvarInspecao(evento) {
     if (resultado.erro) {
       mensagem(
         'inspectionMsg',
-        'Inspeção salva localmente. Sincronização pendente: ' + resultado.erro,
+        `Inspeção salva localmente. Sincronização pendente: ${resultado.erro}`,
         true
       );
     } else {
-      mensagem('inspectionMsg', 'Inspeção sincronizada com sucesso.');
+      mensagem(
+        'inspectionMsg',
+        'Inspeção sincronizada com sucesso.'
+      );
     }
   } else {
-    mensagem('inspectionMsg', 'Inspeção salva no aparelho. Será enviada quando houver conexão.');
+    mensagem(
+      'inspectionMsg',
+      'Inspeção salva no aparelho. Será enviada quando houver conexão.'
+    );
   }
 
   limparFormularioInspecao();
   await carregarInspecoes();
+  await atualizarPainelSincronizacao();
 }
 
 async function atualizarInspecao(registro, itens, fotos) {
   if (!(await verificarConexaoServidor(true))) {
-    mensagem('inspectionMsg', 'É necessário estar conectado para editar inspeções.', true);
+    mensagem(
+      'inspectionMsg',
+      'É necessário estar conectado para editar inspeções.',
+      true
+    );
     return;
   }
 
-  const id = inspecaoEditando.id;
+  try {
+    const id = inspecaoEditando.id;
 
-  const { error } = await supabase
-    .from('inspecoes')
-    .update(registro)
-    .eq('id', id);
+    const { error } = await supabase
+      .from('inspecoes')
+      .update(registro)
+      .eq('id', id);
 
-  if (error) {
-    mensagem('inspectionMsg', error.message, true);
-    return;
-  }
+    if (error) throw error;
 
-  for (const item of itens) {
-    const { error: erroItem } = await supabase
-      .from('itens_inspecao')
-      .upsert(
-        {
-          inspecao_id: id,
-          ...item
-        },
-        {
-          onConflict: 'inspecao_id,categoria'
-        }
-      );
+    for (const item of itens) {
+      const { error: erroItem } = await supabase
+        .from('itens_inspecao')
+        .upsert(
+          {
+            inspecao_id: id,
+            ...item
+          },
+          {
+            onConflict: 'inspecao_id,categoria'
+          }
+        );
 
-    if (erroItem) {
-      mensagem('inspectionMsg', erroItem.message, true);
-      return;
-    }
-  }
-
-  for (const foto of fotos) {
-    const caminho =
-      `inspecoes/${id}/${Date.now()}-${crypto.randomUUID()}-${foto.arquivo.name}`;
-
-    const { error: erroUpload } = await supabase.storage
-      .from(BUCKET)
-      .upload(caminho, foto.arquivo);
-
-    if (erroUpload) {
-      mensagem('inspectionMsg', erroUpload.message, true);
-      return;
+      if (erroItem) throw erroItem;
     }
 
-    const { error: erroRegistro } = await supabase
-      .from('fotos_inspecoes')
-      .insert({
-        inspecao_id: id,
-        categoria: foto.categoria,
-        nome_arquivo: foto.arquivo.name,
-        caminho_arquivo: caminho
-      });
-
-    if (erroRegistro) {
-      mensagem('inspectionMsg', erroRegistro.message, true);
-      return;
+    for (const foto of fotos) {
+      await enviarFotoInspecao(id, foto);
     }
-  }
 
-  mensagem('inspectionMsg', 'Inspeção atualizada com sucesso.');
-  limparFormularioInspecao();
-  await carregarInspecoes();
+    mensagem(
+      'inspectionMsg',
+      'Inspeção atualizada com sucesso.'
+    );
+
+    limparFormularioInspecao();
+    await carregarInspecoes();
+  } catch (erro) {
+    mensagem('inspectionMsg', erro.message, true);
+  }
 }
+
+async function enviarFotoInspecao(id, foto) {
+  const caminho =
+    `inspecoes/${id}/${Date.now()}-${gerarId()}-${foto.arquivo.name}`;
+
+  const { error: erroUpload } = await supabase.storage
+    .from(BUCKET)
+    .upload(caminho, foto.arquivo);
+
+  if (erroUpload) throw erroUpload;
+
+  const { error: erroRegistro } = await supabase
+    .from('fotos_inspecoes')
+    .insert({
+      inspecao_id: id,
+      categoria: foto.categoria,
+      nome_arquivo: foto.arquivo.name,
+      caminho_arquivo: caminho
+    });
+
+  if (erroRegistro) throw erroRegistro;
+}
+
+/* =====================================================
+   SINCRONIZAÇÃO DE INSPEÇÕES PENDENTES
+===================================================== */
 
 async function enviarPendente(pendente) {
   let inspecaoId = pendente.inspecaoId;
@@ -1105,6 +1373,7 @@ async function enviarPendente(pendente) {
 
     inspecaoId = data.id;
     pendente.inspecaoId = inspecaoId;
+
     await salvarPendente(pendente);
   }
 
@@ -1122,6 +1391,12 @@ async function enviarPendente(pendente) {
       );
 
     if (error) throw error;
+  }
+
+  for (const foto of pendente.fotos || []) {
+    if (!foto.arquivo) continue;
+
+    await enviarFotoInspecao(inspecaoId, foto);
   }
 
   await excluirPendente(pendente.localId);
@@ -1162,6 +1437,8 @@ async function sincronizarPendentes() {
       await enviarPendente(pendente);
       enviadas++;
     } catch (erro) {
+      console.error('Erro ao sincronizar pendência:', erro);
+
       return {
         enviadas,
         erro: erro.message || 'Falha ao sincronizar inspeção.'
@@ -1174,6 +1451,10 @@ async function sincronizarPendentes() {
     erro: null
   };
 }
+
+/* =====================================================
+   HISTÓRICO DE INSPEÇÕES
+===================================================== */
 
 async function carregarInspecoes() {
   if (!administrador() || !estruturaAtual) return;
@@ -1188,16 +1469,18 @@ async function carregarInspecoes() {
   let registros = [];
 
   if (conectado) {
-    const { data, error } = await supabase
-      .from('inspecoes')
-      .select('*')
-      .eq('estrutura_id', estruturaAtual.id)
-      .order('data_inspecao', { ascending: false });
+    try {
+      const { data, error } = await supabase
+        .from('inspecoes')
+        .select('*')
+        .eq('estrutura_id', estruturaAtual.id)
+        .order('data_inspecao', { ascending: false });
 
-    if (error) {
-      mensagem('inspectionMsg', error.message, true);
-    } else {
+      if (error) throw error;
+
       registros = data || [];
+    } catch (erro) {
+      mensagem('inspectionMsg', erro.message, true);
     }
   }
 
@@ -1209,9 +1492,13 @@ async function carregarInspecoes() {
 
   pendentes
     .filter(p => p.registro.estrutura_id === estruturaAtual.id)
-    .forEach(pendente => criarCartaoInspecao(pendente.registro, true));
+    .forEach(pendente => {
+      criarCartaoInspecao(pendente, true);
+    });
 
-  if (!registros.length && !pendentes.length) {
+  if (!registros.length && !pendentes.some(
+    p => p.registro.estrutura_id === estruturaAtual.id
+  )) {
     area.textContent = 'Nenhuma inspeção registrada.';
   }
 }
@@ -1219,33 +1506,46 @@ async function carregarInspecoes() {
 function criarCartaoInspecao(registro, pendente) {
   const area = $('inspectionHistory');
   const card = document.createElement('article');
+
   card.className = 'record';
 
+  const dados = pendente ? registro.registro : registro;
+
   const titulo = document.createElement('h3');
-  titulo.textContent = `Inspeção — ${registro.data_inspecao}`;
+  titulo.textContent =
+    `Inspeção — ${dados.data_inspecao}`;
 
   const responsavel = document.createElement('p');
-  responsavel.textContent = `Responsável: ${registro.responsavel}`;
+  responsavel.textContent =
+    `Responsável: ${dados.responsavel}`;
 
   const status = document.createElement('p');
   status.textContent = pendente
     ? 'Aguardando sincronização'
-    : `Condição geral: ${registro.condicao_geral || 'Não informada'}`;
+    : `Condição geral: ${dados.condicao_geral || 'Não informada'}`;
 
   card.append(titulo, responsavel, status);
 
   if (!pendente && registro.id) {
     const editar = document.createElement('button');
+
     editar.type = 'button';
     editar.className = 'secondary';
     editar.textContent = 'Editar inspeção';
-    editar.addEventListener('click', () => editarInspecao(registro));
+
+    editar.addEventListener('click', () =>
+      editarInspecao(registro)
+    );
 
     const excluir = document.createElement('button');
+
     excluir.type = 'button';
     excluir.className = 'danger';
     excluir.textContent = 'Excluir inspeção';
-    excluir.addEventListener('click', () => excluirInspecao(registro));
+
+    excluir.addEventListener('click', () =>
+      excluirInspecao(registro)
+    );
 
     card.append(editar, excluir);
   }
@@ -1253,96 +1553,143 @@ function criarCartaoInspecao(registro, pendente) {
   area.appendChild(card);
 }
 
+/* =====================================================
+   EDITAR INSPEÇÃO
+===================================================== */
+
 async function editarInspecao(registro) {
   if (!(await verificarConexaoServidor(true))) {
     alert('É necessário estar conectado para editar inspeções.');
     return;
   }
 
-  const { data: itens, error } = await supabase
-    .from('itens_inspecao')
-    .select('*')
-    .eq('inspecao_id', registro.id);
+  try {
+    const { data: itens, error } = await supabase
+      .from('itens_inspecao')
+      .select('*')
+      .eq('inspecao_id', registro.id);
 
-  if (error) {
-    alert(error.message);
-    return;
+    if (error) throw error;
+
+    inspecaoEditando = registro;
+
+    $('inspectionDate').value =
+      registro.data_inspecao || '';
+
+    $('inspectionResponsible').value =
+      registro.responsavel || '';
+
+    $('inspectionCondition').value =
+      registro.condicao_geral || '';
+
+    $('inspectionAnomalies').value =
+      registro.anomalias || '';
+
+    $('inspectionServices').value =
+      registro.servicos_executados || '';
+
+    $('inspectionNotes').value =
+      registro.observacoes || '';
+
+    (itens || []).forEach(item => {
+      const categoria = item.categoria;
+
+      if ($(`condicao_${categoria}`)) {
+        $(`condicao_${categoria}`).value =
+          item.condicao || '';
+
+        $(`descricao_${categoria}`).value =
+          item.descricao || '';
+
+        $(`anomalia_${categoria}`).value =
+          item.anomalia || '';
+      }
+    });
+
+    $('inspectionFormTitle').textContent =
+      'Editar inspeção';
+
+    $('saveInspectionBtn').textContent =
+      'Salvar alterações';
+
+    $('cancelInspectionBtn').hidden = false;
+
+    $('inspectionForm').scrollIntoView({
+      behavior: 'smooth'
+    });
+  } catch (erro) {
+    alert(erro.message);
   }
-
-  inspecaoEditando = registro;
-
-  $('inspectionDate').value = registro.data_inspecao || '';
-  $('inspectionResponsible').value = registro.responsavel || '';
-  $('inspectionCondition').value = registro.condicao_geral || '';
-  $('inspectionAnomalies').value = registro.anomalias || '';
-  $('inspectionServices').value = registro.servicos_executados || '';
-  $('inspectionNotes').value = registro.observacoes || '';
-
-  (itens || []).forEach(item => {
-    const categoria = item.categoria;
-
-    if ($(`condicao_${categoria}`)) {
-      $(`condicao_${categoria}`).value = item.condicao || '';
-      $(`descricao_${categoria}`).value = item.descricao || '';
-      $(`anomalia_${categoria}`).value = item.anomalia || '';
-    }
-  });
-
-  $('inspectionFormTitle').textContent = 'Editar inspeção';
-  $('saveInspectionBtn').textContent = 'Salvar alterações';
-  $('cancelInspectionBtn').hidden = false;
-
-  $('inspectionForm').scrollIntoView({
-    behavior: 'smooth'
-  });
 }
 
+/* =====================================================
+   EXCLUIR INSPEÇÃO
+===================================================== */
+
 async function excluirInspecao(registro) {
-  if (!confirm('Deseja excluir esta inspeção e seus registros relacionados?')) return;
+  if (!confirm(
+    'Deseja excluir esta inspeção e seus registros relacionados?'
+  )) {
+    return;
+  }
 
   if (!(await verificarConexaoServidor(true))) {
     alert('Sem conexão com o servidor.');
     return;
   }
 
-  const { data: fotos } = await supabase
-    .from('fotos_inspecoes')
-    .select('caminho_arquivo')
-    .eq('inspecao_id', registro.id);
+  try {
+    const { data: fotos, error: erroFotos } = await supabase
+      .from('fotos_inspecoes')
+      .select('caminho_arquivo')
+      .eq('inspecao_id', registro.id);
 
-  if (fotos?.length) {
-    await supabase.storage
-      .from(BUCKET)
-      .remove(fotos.map(f => f.caminho_arquivo));
+    if (erroFotos) throw erroFotos;
+
+    if (fotos?.length) {
+      const { error: erroStorage } = await supabase.storage
+        .from(BUCKET)
+        .remove(fotos.map(f => f.caminho_arquivo));
+
+      if (erroStorage) throw erroStorage;
+    }
+
+    const { error: erroRegistrosFotos } = await supabase
+      .from('fotos_inspecoes')
+      .delete()
+      .eq('inspecao_id', registro.id);
+
+    if (erroRegistrosFotos) throw erroRegistrosFotos;
+
+    const { error: erroItens } = await supabase
+      .from('itens_inspecao')
+      .delete()
+      .eq('inspecao_id', registro.id);
+
+    if (erroItens) throw erroItens;
+
+    const { error } = await supabase
+      .from('inspecoes')
+      .delete()
+      .eq('id', registro.id);
+
+    if (error) throw error;
+
+    await carregarInspecoes();
+  } catch (erro) {
+    alert(erro.message);
   }
-
-  await supabase
-    .from('fotos_inspecoes')
-    .delete()
-    .eq('inspecao_id', registro.id);
-
-  await supabase
-    .from('itens_inspecao')
-    .delete()
-    .eq('inspecao_id', registro.id);
-
-  const { error } = await supabase
-    .from('inspecoes')
-    .delete()
-    .eq('id', registro.id);
-
-  if (error) {
-    alert(error.message);
-    return;
-  }
-
-  await carregarInspecoes();
 }
 
+/* =====================================================
+   PAINEL DE SINCRONIZAÇÃO
+===================================================== */
+
 function criarPainelSincronizacao() {
-  if ($('syncPanel')) return;
+  if ($('syncPanel') || !$('app')) return;
 
   const painel = document.createElement('section');
+
   painel.id = 'syncPanel';
   painel.className = 'panel';
 
@@ -1354,9 +1701,11 @@ function criarPainelSincronizacao() {
   texto.textContent = 'Verificando registros pendentes...';
 
   const botao = document.createElement('button');
+
   botao.type = 'button';
   botao.id = 'syncBtn';
   botao.textContent = 'Sincronizar agora';
+
   botao.addEventListener('click', sincronizarAgora);
 
   painel.append(titulo, texto, botao);
@@ -1394,8 +1743,14 @@ async function sincronizarAgora() {
 
   await atualizarPainelSincronizacao();
 
-  if (estruturaAtual) await carregarInspecoes();
+  if (estruturaAtual) {
+    await carregarInspecoes();
+  }
 }
+
+/* =====================================================
+   INICIALIZAÇÃO
+===================================================== */
 
 async function iniciarAplicacao() {
   criarCamposCategorias();
@@ -1405,10 +1760,21 @@ async function iniciarAplicacao() {
   try {
     const { data, error } = await supabase.auth.getSession();
 
-    if (!error && data.session?.user) {
+    if (error) throw error;
+
+    if (data.session?.user) {
       usuarioAtual = data.session.user;
+
       mostrarAplicacao();
-      await carregarEstruturas();
+
+      try {
+        await carregarEstruturas();
+      } catch (erro) {
+        console.error(
+          'Erro ao carregar estruturas após recuperar sessão:',
+          erro
+        );
+      }
     } else {
       mostrarLogin();
     }
@@ -1421,34 +1787,71 @@ async function iniciarAplicacao() {
   await atualizarPainelSincronizacao();
 }
 
+/* =====================================================
+   EVENTOS
+===================================================== */
+
 $('loginBtn')?.addEventListener('click', entrar);
+
 $('password')?.addEventListener('keydown', evento => {
   if (evento.key === 'Enter') entrar();
 });
 
 $('logoutBtn')?.addEventListener('click', sair);
+
 $('refreshBtn')?.addEventListener('click', carregarEstruturas);
+
 $('towerForm')?.addEventListener('submit', salvarEstrutura);
+
 $('gpsBtn')?.addEventListener('click', usarGPS);
 
-$('cancelTowerEditBtn')?.addEventListener('click', limparFormularioEstrutura);
+$('cancelTowerEditBtn')?.addEventListener(
+  'click',
+  limparFormularioEstrutura
+);
+
 $('mapBtn')?.addEventListener('click', abrirMapa);
+
 $('backBtn')?.addEventListener('click', voltarLista);
 
-$('uploadPhotoBtn')?.addEventListener('click', enviarFotografias);
-$('inspectionForm')?.addEventListener('submit', salvarInspecao);
-$('cancelInspectionBtn')?.addEventListener('click', limparFormularioInspecao);
+$('uploadPhotoBtn')?.addEventListener(
+  'click',
+  enviarFotografias
+);
+
+$('inspectionForm')?.addEventListener(
+  'submit',
+  salvarInspecao
+);
+
+$('cancelInspectionBtn')?.addEventListener(
+  'click',
+  limparFormularioInspecao
+);
 
 window.addEventListener('online', async () => {
   await verificarConexaoServidor(true);
   await atualizarPainelSincronizacao();
+
+  if (administrador()) {
+    await sincronizarPendentes();
+
+    if (estruturaAtual) {
+      await carregarInspecoes();
+    }
+  }
 });
 
 window.addEventListener('offline', () => {
   servidorDisponivelCache = false;
   ultimaVerificacaoServidor = Date.now();
+
   atualizarEstadoConexao();
   atualizarPainelSincronizacao();
 });
+
+/* =====================================================
+   EXECUTAR APLICAÇÃO
+===================================================== */
 
 iniciarAplicacao();
