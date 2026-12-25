@@ -1936,3 +1936,149 @@ if ('serviceWorker' in navigator) {
 }
 
 iniciar();
+/* ==========================================
+   PAINEL DE SINCRONIZAÇÃO MANUAL
+========================================== */
+
+function criarPainelSincronizacao() {
+  const app = $('app');
+
+  if (!app || $('syncPanel')) return;
+
+  const painel = elemento('section');
+  painel.id = 'syncPanel';
+  painel.className = 'record';
+  painel.style.padding = '16px';
+  painel.style.margin = '15px 0';
+  painel.style.border = '1px solid #cbd5e1';
+  painel.style.borderRadius = '12px';
+
+  const titulo = elemento('h3', 'Sincronização de dados');
+
+  const descricao = elemento(
+    'p',
+    'Envie os registros pendentes e atualize os dados do servidor.'
+  );
+
+  const status = elemento(
+    'p',
+    'Verificando registros pendentes...'
+  );
+  status.id = 'syncStatus';
+
+  const botao = elemento('button', 'SINCRONIZAR AGORA');
+  botao.id = 'syncButton';
+  botao.type = 'button';
+  botao.style.width = '100%';
+  botao.style.padding = '13px';
+  botao.style.fontWeight = 'bold';
+
+  botao.addEventListener('click', executarSincronizacaoManual);
+
+  painel.append(titulo, descricao, status, botao);
+
+  const referencia = $('connectionStatus')?.parentElement;
+
+  if (referencia && app.contains(referencia)) {
+    referencia.insertAdjacentElement('afterend', painel);
+  } else {
+    app.prepend(painel);
+  }
+
+  atualizarPainelSincronizacao();
+}
+
+async function atualizarPainelSincronizacao() {
+  const status = $('syncStatus');
+  if (!status) return;
+
+  try {
+    const pendentes = await listarPendentes();
+
+    status.textContent =
+      `Inspeções aguardando envio: ${pendentes.length}. ` +
+      (navigator.onLine
+        ? 'Internet disponível.'
+        : 'Sem internet. Os dados permanecem salvos neste aparelho.');
+
+    status.style.color = pendentes.length
+      ? '#b7791f'
+      : '#167a42';
+  } catch (error) {
+    status.textContent =
+      'Não foi possível consultar os registros pendentes.';
+    status.style.color = '#c62828';
+  }
+}
+
+async function executarSincronizacaoManual() {
+  const botao = $('syncButton');
+  const status = $('syncStatus');
+
+  if (!botao || !status) return;
+
+  if (!navigator.onLine) {
+    status.textContent =
+      'Sem internet. Conecte-se para sincronizar os dados.';
+    status.style.color = '#c62828';
+    return;
+  }
+
+  if (!usuarioAtual) {
+    status.textContent =
+      'Entre no aplicativo para realizar a sincronização.';
+    status.style.color = '#c62828';
+    return;
+  }
+
+  botao.disabled = true;
+  botao.textContent = 'SINCRONIZANDO...';
+
+  status.textContent = 'Enviando registros pendentes...';
+  status.style.color = '#1769aa';
+
+  try {
+    const antes = await listarPendentes();
+
+    const resultado = await sincronizarPendentes();
+
+    await carregarEstruturas();
+
+    const depois = await listarPendentes();
+
+    const enviadas = antes.length - depois.length;
+
+    if (estruturaSelecionada) {
+      await carregarInspecoes(estruturaSelecionada.id);
+    }
+
+    if (resultado.erro) {
+      status.textContent =
+        `${enviadas} inspeção(ões) sincronizada(s). ` +
+        `Ainda existem ${depois.length} pendente(s). ` +
+        `Erro: ${resultado.erro}`;
+
+      status.style.color = '#c62828';
+    } else {
+      status.textContent =
+        `Sincronização concluída. ${enviadas} inspeção(ões) enviada(s). ` +
+        `${depois.length} pendente(s). Estruturas atualizadas.`;
+
+      status.style.color = '#167a42';
+    }
+  } catch (error) {
+    status.textContent =
+      'Falha na sincronização: ' + error.message;
+    status.style.color = '#c62828';
+  } finally {
+    botao.disabled = false;
+    botao.textContent = 'SINCRONIZAR AGORA';
+    await atualizarPainelSincronizacao();
+  }
+}
+
+window.addEventListener('online', atualizarPainelSincronizacao);
+window.addEventListener('offline', atualizarPainelSincronizacao);
+
+criarPainelSincronizacao();
+
