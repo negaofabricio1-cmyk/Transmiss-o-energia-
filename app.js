@@ -17,7 +17,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 });
 
 const BUCKET = 'fotos-estruturas';
-const VERSAO_APP = '2.1.1';
+const VERSAO_APP = '2.1.0';
 const CHAVE_ULTIMA_SINCRONIZACAO = 'transmissao-ultima-sincronizacao';
 const CHAVE_TEMA = 'transmissao-tema';
 
@@ -148,48 +148,6 @@ function criarElemento(tag, texto, classe) {
   }
 
   return el;
-}
-
-/* =====================================================
-   NORMALIZAÇÃO DOS CAMINHOS DO STORAGE
-===================================================== */
-
-// Remove acentos e caracteres inválidos para caminhos do Storage.
-// O nome original da categoria continua sendo salvo no banco de dados.
-
-function normalizarCaminhoStorage(valor) {
-  return String(valor || 'arquivo')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9._-]/g, '_')
-    .replace(/_+/g, '_')
-    .replace(/^[_-]+|[_-]+$/g, '') || 'arquivo';
-}
-
-function obterNomeArquivo(arquivo) {
-  return arquivo?.name || 'fotografia.jpg';
-}
-
-function criarCaminhoFotoInspecao(
-  inspecaoId,
-  categoria,
-  identificador,
-  arquivo
-) {
-  const categoriaSegura =
-    normalizarCaminhoStorage(categoria);
-
-  const nomeSeguro =
-    normalizarCaminhoStorage(obterNomeArquivo(arquivo));
-
-  const idSeguro =
-    normalizarCaminhoStorage(identificador);
-
-  return (
-    `inspecoes/${inspecaoId}/` +
-    `${categoriaSegura}/` +
-    `${idSeguro}-${nomeSeguro}`
-  );
 }
 
 /* =====================================================
@@ -1460,21 +1418,15 @@ async function enviarFotografias() {
         });
       }
     } catch (erro) {
-      mensagem(
-        'photoMsg',
-        `Não foi possível salvar no aparelho: ${erro.message}`,
-        true
-      );
+      mensagem('photoMsg', `Não foi possível salvar no aparelho: ${erro.message}`, true);
       return;
     }
 
     $('photoInput').value = '';
-
     mensagem(
       'photoMsg',
       'Fotografias salvas neste aparelho. Com internet, toque em Sincronizar agora no menu.'
     );
-
     await atualizarPainelSincronizacao();
     return;
   }
@@ -1482,11 +1434,8 @@ async function enviarFotografias() {
   mensagem('photoMsg', 'Enviando fotografias...');
 
   for (const arquivo of arquivos) {
-    const nomeSeguro =
-      normalizarCaminhoStorage(obterNomeArquivo(arquivo));
-
     const caminho =
-      `${estruturaAtual.id}/${Date.now()}-${crypto.randomUUID()}-${nomeSeguro}`;
+      `${estruturaAtual.id}/${Date.now()}-${crypto.randomUUID()}-${arquivo.name}`;
 
     const { error: erroUpload } =
       await supabase.storage
@@ -1508,9 +1457,7 @@ async function enviarFotografias() {
         });
 
     if (erroRegistro) {
-      await supabase.storage
-        .from(BUCKET)
-        .remove([caminho]);
+      await supabase.storage.from(BUCKET).remove([caminho]);
 
       mensagem('photoMsg', erroRegistro.message, true);
       return;
@@ -1744,26 +1691,18 @@ async function salvarInspecao(evento) {
     anomalias_gerais: anomaliasGerais
   };
 
-  registro.itens = itens;
+  registro.itens = itens; // inclui as fotos na fila offline
 
   if (!inspecaoEditando) {
     try {
       await salvarPendente(registro);
     } catch (erro) {
-      mensagem(
-        'inspectionMsg',
-        `Não foi possível salvar: ${erro.message}`,
-        true
-      );
+      mensagem('inspectionMsg', `Não foi possível salvar: ${erro.message}`, true);
       return;
     }
 
     limparFormularioInspecao();
-
-    mensagem(
-      'inspectionMsg',
-      'Inspeção salva neste aparelho. Aguardando envio.'
-    );
+    mensagem('inspectionMsg', 'Inspeção salva neste aparelho. Aguardando envio.');
 
     if (await verificarConexaoServidor(true)) {
       await sincronizarAgora();
@@ -1771,10 +1710,7 @@ async function salvarInspecao(evento) {
       const fila = await buscarPendentes();
 
       if (!fila.some(p => p.localId === registro.localId)) {
-        mensagem(
-          'inspectionMsg',
-          'Inspeção salva e enviada com sucesso.'
-        );
+        mensagem('inspectionMsg', 'Inspeção salva e enviada com sucesso.');
       }
     }
 
@@ -1849,15 +1785,9 @@ async function salvarInspecao(evento) {
       return;
     }
 
-    for (let indiceFoto = 0; indiceFoto < item.fotos.length; indiceFoto++) {
-      const arquivo = item.fotos[indiceFoto];
-
-      const caminho = criarCaminhoFotoInspecao(
-        inspecaoId,
-        item.categoria,
-        `${Date.now()}-${crypto.randomUUID()}-${indiceFoto}`,
-        arquivo
-      );
+    for (const arquivo of item.fotos) {
+      const caminho =
+        `inspecoes/${inspecaoId}/${item.categoria}/${Date.now()}-${crypto.randomUUID()}-${arquivo.name}`;
 
       const { error: erroUpload } = await supabase.storage
         .from(BUCKET)
@@ -1879,10 +1809,6 @@ async function salvarInspecao(evento) {
         });
 
       if (erroFoto) {
-        await supabase.storage
-          .from(BUCKET)
-          .remove([caminho]);
-
         mensagem('inspectionMsg', erroFoto.message, true);
         return;
       }
@@ -2294,37 +2220,21 @@ async function atualizarPainelSincronizacao() {
   }
 }
 
-/* =====================================================
-   ENVIO DE REGISTROS E SINCRONIZAÇÃO OFFLINE
-===================================================== */
-
 async function enviarRegistro(r) {
   const ok = ({ data, error }) => {
     if (error) throw error;
     return data;
   };
 
-  // ---------------------------------------------------
-  // FOTOGRAFIAS DE ESTRUTURAS
-  // ---------------------------------------------------
-
   if (r.tipo === 'foto') {
-    const nomeSeguro =
-      normalizarCaminhoStorage(obterNomeArquivo(r.arquivo));
-
-    const identificadorSeguro =
-      normalizarCaminhoStorage(r.localId);
-
-    const caminho =
-      `${r.estrutura_id}/${identificadorSeguro}-${nomeSeguro}`;
+    const caminho = `${r.estrutura_id}/${r.localId}-${r.arquivo.name}`;
 
     const { error } = await supabase.storage
       .from(BUCKET)
-      .upload(caminho, r.arquivo, {
-        upsert: true
-      });
+      .upload(caminho, r.arquivo);
 
-    if (error) throw error;
+    // o arquivo pode já ter subido numa tentativa anterior
+    if (error && !/already exists|duplicate/i.test(error.message)) throw error;
 
     const existentes = ok(await supabase
       .from('fotos_estruturas')
@@ -2332,117 +2242,53 @@ async function enviarRegistro(r) {
       .eq('caminho_arquivo', caminho));
 
     if (!existentes.length) {
-      ok(await supabase
-        .from('fotos_estruturas')
-        .insert({
-          estrutura_id: r.estrutura_id,
-          nome_arquivo: obterNomeArquivo(r.arquivo),
-          caminho_arquivo: caminho
-        }));
+      ok(await supabase.from('fotos_estruturas').insert({
+        estrutura_id: r.estrutura_id,
+        nome_arquivo: r.arquivo.name,
+        caminho_arquivo: caminho
+      }));
     }
 
     return;
   }
 
-  // ---------------------------------------------------
-  // CRIAR OU RECUPERAR A INSPEÇÃO
-  // ---------------------------------------------------
-
   if (!r.remoteId) {
-    r.remoteId = ok(await supabase
-      .from('inspecoes')
-      .insert({
-        estrutura_id: r.estrutura_id,
-        data_inspecao: r.data_inspecao,
-        servico: r.servico,
-        observacao: r.observacao,
-        responsavel: r.responsavel,
-        usuario_email: r.usuario_email
-      })
-      .select('id')
-      .single()).id;
+    r.remoteId = ok(await supabase.from('inspecoes').insert({
+      estrutura_id: r.estrutura_id,
+      data_inspecao: r.data_inspecao,
+      servico: r.servico,
+      observacao: r.observacao,
+      responsavel: r.responsavel,
+      usuario_email: r.usuario_email
+    }).select('id').single()).id;
 
-    // Guarda o ID remoto na fila local.
-    // Se houver falha durante o envio, o registro permanece pendente.
     await salvarPendente(r);
-
   } else {
-    // Limpa os registros filhos de uma tentativa anterior.
-    ok(await supabase
-      .from('fotos_inspecoes')
-      .delete()
-      .eq('inspecao_id', r.remoteId));
-
-    ok(await supabase
-      .from('itens_inspecao')
-      .delete()
-      .eq('inspecao_id', r.remoteId));
+    // limpa um envio que parou no meio
+    ok(await supabase.from('fotos_inspecoes').delete().eq('inspecao_id', r.remoteId));
+    ok(await supabase.from('itens_inspecao').delete().eq('inspecao_id', r.remoteId));
   }
 
-  // ---------------------------------------------------
-  // ENVIAR ITENS E FOTOGRAFIAS DA INSPEÇÃO
-  // ---------------------------------------------------
+  for (const item of r.itens || []) {
+    const criado = ok(await supabase.from('itens_inspecao').insert({
+      inspecao_id: r.remoteId,
+      categoria: item.categoria,
+      condicao: item.condicao,
+      descricao: item.descricao
+    }).select('id').single());
 
-  for (
-    let indiceItem = 0;
-    indiceItem < (r.itens || []).length;
-    indiceItem++
-  ) {
-    const item = r.itens[indiceItem];
+    for (const arquivo of item.fotos || []) {
+      const caminho =
+        `inspecoes/${r.remoteId}/${item.categoria}/${crypto.randomUUID()}-${arquivo.name}`;
 
-    const criado = ok(await supabase
-      .from('itens_inspecao')
-      .insert({
+      ok(await supabase.storage.from(BUCKET).upload(caminho, arquivo));
+      ok(await supabase.from('fotos_inspecoes').insert({
         inspecao_id: r.remoteId,
+        item_inspecao_id: criado.id,
         categoria: item.categoria,
-        condicao: item.condicao,
-        descricao: item.descricao
-      })
-      .select('id')
-      .single());
-
-    const fotos = item.fotos || [];
-
-    for (
-      let indiceFoto = 0;
-      indiceFoto < fotos.length;
-      indiceFoto++
-    ) {
-      const arquivo = fotos[indiceFoto];
-
-      // Identificador estável para evitar duplicação
-      // de arquivos em novas tentativas de sincronização.
-      const identificador =
-        `${r.localId}-${indiceItem}-${indiceFoto}`;
-
-      const caminho = criarCaminhoFotoInspecao(
-        r.remoteId,
-        item.categoria,
-        identificador,
-        arquivo
-      );
-
-      const { error: erroUpload } = await supabase.storage
-        .from(BUCKET)
-        .upload(caminho, arquivo, {
-          upsert: true
-        });
-
-      if (erroUpload) {
-        throw new Error(
-          `Falha ao enviar foto da categoria ${item.categoria}: ${erroUpload.message}`
-        );
-      }
-
-      ok(await supabase
-        .from('fotos_inspecoes')
-        .insert({
-          inspecao_id: r.remoteId,
-          item_inspecao_id: criado.id,
-          categoria: item.categoria,
-          nome_arquivo: obterNomeArquivo(arquivo),
-          caminho_arquivo: caminho
-        }));
+        nome_arquivo: arquivo.name,
+        caminho_arquivo: caminho
+      }));
     }
   }
 }
@@ -2492,11 +2338,7 @@ async function sincronizarAgora() {
 
     for (const registro of pendentes) {
       await enviarRegistro(registro);
-
-      // Só exclui da fila depois que todos os envios do registro
-      // forem concluídos sem erro.
       await excluirPendente(registro.localId);
-
       enviadas++;
     }
 
