@@ -3,7 +3,7 @@ import {
   SUPABASE_URL,
   SUPABASE_PUBLISHABLE_KEY
 } from './config.js';
-import { salvarOffline, buscarTodosOffline } from './offline-db.js';
+import { salvarEstruturasOffline, buscarEstruturasOffline } from './offline-db.js';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
@@ -23,7 +23,6 @@ let usuarioAtual = null;
 let administrador = false;
 let estruturaSelecionada = null;
 let inspecaoEditando = null;
-let estruturaEditando = null;
 
 function mensagem(id, texto, erro = false) {
   const el = $(id);
@@ -71,8 +70,6 @@ function dataLocalISO() {
   return `${ano}-${mes}-${dia}`;
 }
 
-
-
 function mostrarAplicativo(usuario) {
   usuarioAtual = usuario;
   administrador = usuario?.app_metadata?.role === 'admin';
@@ -81,25 +78,23 @@ function mostrarAplicativo(usuario) {
   $('app').hidden = false;
   $('detailPanel').hidden = true;
 
-  $('photoAccessMsg').textContent = administrador
-    ? 'Você pode cadastrar e excluir fotografias.'
-    : 'Acesso às fotografias restrito ao administrador.';
-
-  $('photoAdmin').hidden = !administrador;
-  $('inspectionAdmin').hidden = !administrador;
-
   $('session').textContent = administrador
     ? 'Administrador conectado'
     : 'Usuário conectado';
 
-  )
+  $('photoAdmin').hidden = !administrador;
+  $('inspectionAdmin').hidden = !administrador;
+
+  $('photoAccessMsg').textContent = administrador
+    ? 'Você pode cadastrar e excluir fotografias.'
+    : 'Acesso às fotografias restrito ao administrador.';
+}
 
 function mostrarLogin() {
   usuarioAtual = null;
   administrador = false;
   estruturaSelecionada = null;
   inspecaoEditando = null;
-  estruturaEditando = null;
 
   $('login').hidden = false;
   $('app').hidden = true;
@@ -107,63 +102,12 @@ function mostrarLogin() {
   $('session').textContent = 'Não conectado';
 }
 
-async function carregarEstruturas() {
-  const registros = $('records');
-  registros.textContent = 'Carregando estruturas...';
-
-  if (navigator.onLine) {
-    try {
-      const { data, error } = await supabase
-        .from('estruturas')
-        .select(`
-          id, numero, tipo, latitude, longitude, linha_id,
-          linhas_transmissao(nome, tensao_kv)
-        `)
-        .order('numero');
-
-      if (error) throw error;
-
-      for (const registro of (data || [])) {
-        await salvarOffline('estruturas', registro);
-      }
-      exibirEstruturas(data || [], false);
-      return;
-    } catch (error) {
-      console.warn('Falha ao consultar estruturas online:', error);
-    }
-  }
-
-  try {
-    const locais = await buscarTodosOffline('estruturas');
-    if (locais?.length) {
-      exibirEstruturas(locais, true);
-    } else {
-      registros.textContent = navigator.onLine
-        ? 'Não foi possível consultar as estruturas. Verifique a conexão e tente novamente.'
-        : 'Nenhuma estrutura foi salva neste aparelho. Conecte-se à internet para carregar a lista pela primeira vez.';
-    }
-  } catch (error) {
-    console.error('Falha ao ler estruturas locais:', error);
-    registros.textContent = 'Não foi possível acessar as estruturas salvas neste aparelho.';
-  }
-}
-
-function exibirEstruturas(data, modoOffline = false) {
-  const registros = $('records');
-  registros.replaceChildren();
-
-  if (modoOffline) {
-    const aviso = elemento('p', 'MODO OFFLINE — exibindo estruturas salvas neste aparelho.');
-    aviso.className = 'offline-notice';
-    registros.append(aviso);
-  }
-
+function exibirEstruturas(data, origem = 'online') {
+  $('records').replaceChildren();
   if (!data?.length) {
-    registros.append(elemento('p', 'Nenhuma estrutura cadastrada.'));
+    $('records').textContent = 'Nenhuma estrutura cadastrada.';
     return;
   }
-
-  data.sort((a, b) => String(a.numero).localeCompare(String(b.numero), 'pt-BR', { numeric: true }));
 
   data.forEach(registro => {
     const card = elemento('div');
@@ -171,72 +115,51 @@ function exibirEstruturas(data, modoOffline = false) {
     card.style.cursor = 'pointer';
     card.style.padding = '15px';
     card.style.marginBottom = '12px';
-
     card.append(
       elemento('b', `Estrutura ${registro.numero} • ${registro.tipo}`),
       elemento('small', registro.linhas_transmissao?.nome || 'Linha não identificada'),
       elemento('small', `GPS: ${registro.latitude}, ${registro.longitude}`)
     );
-
     const abrir = elemento('button', 'Abrir ficha da estrutura');
     abrir.type = 'button';
     const executar = () => abrirFicha(registro);
     card.addEventListener('click', executar);
     abrir.addEventListener('click', event => { event.stopPropagation(); executar(); });
-
-    const editar = elemento('button', '✏️ Editar estrutura');
-    editar.type = 'button';
-    editar.className = 'secondary';
-    editar.disabled = modoOffline;
-    editar.title = modoOffline ? 'A edição exige conexão com a internet.' : 'Editar estrutura';
-    editar.addEventListener('click', event => {
-      event.stopPropagation();
-      if (!navigator.onLine) {
-        alert('A edição de estruturas ainda exige conexão com a internet.');
-        return;
-      }
-      preencherFormularioEstrutura(registro);
-    });
-
-    card.append(abrir, editar);
-    registros.append(card);
+    card.append(abrir);
+    $('records').append(card);
   });
+  $('session').textContent = `${administrador ? 'Administrador' : 'Usuário'} conectado • Estruturas ${origem === 'offline' ? 'salvas no aparelho (offline)' : 'atualizadas'}`;
 }
 
-function atualizarEstadoConexao() {
-  const indicador = $('connectionStatus');
-  if (!indicador) return;
-  const online = navigator.onLine;
-  indicador.textContent = online ? 'ONLINE' : 'OFFLINE';
-  indicador.classList.toggle('is-offline', !online);
+async function carregarEstruturas() {
+  $('records').textContent = 'Carregando estruturas...';
+  try {
+    const { data, error } = await supabase
+      .from('estruturas')
+      .select(`
+        id, numero, tipo, latitude, longitude, linha_id,
+        linhas_transmissao(nome, tensao_kv)
+      `)
+      .order('numero');
+
+    if (error) throw error;
+    await salvarEstruturasOffline(data || []);
+    exibirEstruturas(data || [], 'online');
+  } catch (error) {
+    console.warn('Não foi possível atualizar pelo Supabase. Tentando dados locais:', error);
+    try {
+      const locais = await buscarEstruturasOffline();
+      if (locais.length) {
+        exibirEstruturas(locais, 'offline');
+      } else {
+        $('records').textContent = 'Sem conexão e ainda não há estruturas salvas neste aparelho. Conecte-se à internet para carregar a lista.';
+      }
+    } catch (erroLocal) {
+      console.error('Falha ao consultar estruturas locais:', erroLocal);
+      $('records').textContent = 'Não foi possível carregar as estruturas. Verifique a conexão e tente novamente.';
+    }
+  }
 }
-
-function preencherFormularioEstrutura(registro) {
-  estruturaEditando = registro.id;
-  $('numero').value = registro.numero || '';
-  $('linha').value = registro.linhas_transmissao?.nome || '';
-  $('tipo').value = registro.tipo || '';
-  $('lat').value = registro.latitude ?? '';
-  $('lon').value = registro.longitude ?? '';
-  $('towerFormTitle').textContent = `Editar estrutura ${registro.numero}`;
-  $('saveTowerBtn').textContent = 'Salvar alterações';
-  $('cancelTowerEditBtn').hidden = false;
-  mensagem('formMsg', 'Altere os dados da estrutura e salve as alterações.');
-  $('towerForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-function cancelarEdicaoEstrutura(mostrarAviso = true) {
-  estruturaEditando = null;
-  if ($('towerForm')) $('towerForm').reset();
-  if ($('towerFormTitle')) $('towerFormTitle').textContent = 'Cadastrar estrutura';
-  if ($('saveTowerBtn')) $('saveTowerBtn').textContent = 'Salvar estrutura';
-  if ($('saveTowerBtn')) $('saveTowerBtn').disabled = false;
-  if ($('cancelTowerEditBtn')) $('cancelTowerEditBtn').hidden = true;
-  if (mostrarAviso) mensagem('formMsg', 'Edição cancelada.');
-}
-
-$('cancelTowerEditBtn')?.addEventListener('click', () => cancelarEdicaoEstrutura(true));
-
 async function abrirFicha(registro) {
   try {
     estruturaSelecionada = registro;
@@ -262,12 +185,10 @@ async function abrirFicha(registro) {
     $('detailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 
     limparFormularioInspecao();
-    if (!navigator.onLine) {
-      $('photoGallery').textContent = 'Fotografias exigem conexão com a internet nesta versão.';
-      $('inspectionHistory').textContent = 'Histórico de inspeções exige conexão com a internet nesta versão.';
-    } else {
-      await carregarFotos(registro.id);
-      if (administrador) await carregarInspecoes(registro.id);
+    await carregarFotos(registro.id);
+
+    if (administrador) {
+      await carregarInspecoes(registro.id);
     }
   } catch (error) {
     alert('Erro ao abrir ficha: ' + error.message);
@@ -932,10 +853,6 @@ $('inspectionForm').addEventListener('submit', async event => {
     mensagem('inspectionMsg', 'Acesso não autorizado.', true);
     return;
   }
-  if (!navigator.onLine) {
-    mensagem('inspectionMsg', 'O salvamento offline de inspeções será habilitado na próxima etapa. Nenhum dado foi enviado.', true);
-    return;
-  }
 
   const botao = $('saveInspectionBtn');
   botao.disabled = true;
@@ -1030,6 +947,7 @@ $('inspectionForm').addEventListener('submit', async event => {
 
 $('cancelInspectionBtn').addEventListener('click', limparFormularioInspecao);
 
+/* LOGIN */
 
 $('loginBtn').addEventListener('click', async () => {
   const email = $('email').value.trim();
@@ -1107,67 +1025,52 @@ $('gpsBtn').addEventListener('click', () => {
 
 $('towerForm').addEventListener('submit', async event => {
   event.preventDefault();
-  if (!navigator.onLine) {
-    mensagem('formMsg', 'O cadastro e a edição de estruturas ainda exigem conexão com a internet.', true);
-    return;
-  }
 
-  const botao = $('saveTowerBtn');
-  botao.disabled = true;
+  const botao = event.submitter;
+  if (botao) botao.disabled = true;
+
   try {
-    const numero = $('numero').value.trim();
     const nomeLinha = $('linha').value.trim();
-    const tipo = $('tipo').value;
-    const latitude = Number($('lat').value);
-    const longitude = Number($('lon').value);
-
-    if (!numero || !nomeLinha || !tipo || $('lat').value === '' || $('lon').value === '') {
-      mensagem('formMsg', 'Preencha todos os campos obrigatórios.', true);
-      return;
-    }
-    if (!['Autoportante', 'Estaiada'].includes(tipo)) {
-      mensagem('formMsg', 'Selecione um tipo de estrutura válido.', true);
-      return;
-    }
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
-      mensagem('formMsg', 'Confira as coordenadas GPS informadas.', true);
-      return;
-    }
 
     const { data: linha, error: erroLinha } = await supabase
-      .from('linhas_transmissao').select('id').eq('nome', nomeLinha).single();
+      .from('linhas_transmissao')
+      .select('id')
+      .eq('nome', nomeLinha)
+      .single();
+
     if (erroLinha || !linha) {
       mensagem('formMsg', 'Linha não encontrada: confira o nome.', true);
       return;
     }
 
-    const dados = { numero, linha_id: linha.id, tipo, latitude, longitude };
-    if (estruturaEditando !== null) {
-      const { error } = await supabase.from('estruturas').update(dados).eq('id', estruturaEditando);
-      if (error) throw error;
-      cancelarEdicaoEstrutura(false);
-      mensagem('formMsg', 'Estrutura atualizada com sucesso!');
-    } else {
-      const { error } = await supabase.from('estruturas').insert(dados);
-      if (error) throw error;
-      $('towerForm').reset();
-      mensagem('formMsg', 'Estrutura cadastrada com sucesso!');
+    const { error } = await supabase
+      .from('estruturas')
+      .insert({
+        numero: $('numero').value.trim(),
+        linha_id: linha.id,
+        tipo: $('tipo').value,
+        latitude: Number($('lat').value),
+        longitude: Number($('lon').value)
+      });
+
+    if (error) {
+      mensagem('formMsg', 'Erro ao salvar: ' + error.message, true);
+      return;
     }
+
+    mensagem('formMsg', 'Estrutura cadastrada com sucesso!');
+    $('towerForm').reset();
+    $('linha').value = nomeLinha;
     await carregarEstruturas();
-  } catch (error) {
-    mensagem('formMsg', 'Erro ao salvar estrutura: ' + error.message, true);
+
   } finally {
-    botao.disabled = false;
+    if (botao) botao.disabled = false;
   }
 });
 
 /* FOTOGRAFIAS DAS ESTRUTURAS */
 
 $('uploadPhotoBtn').addEventListener('click', async () => {
-  if (!navigator.onLine) {
-    mensagem('photoMsg', 'O envio offline de fotografias será habilitado na próxima etapa.', true);
-    return;
-  }
   if (!administrador || !estruturaSelecionada) {
     mensagem('photoMsg', 'Acesso não autorizado.', true);
     return;
@@ -1265,21 +1168,12 @@ async function iniciar() {
   }
 }
 
-window.addEventListener('online', () => {
-  atualizarEstadoConexao();
-  if (usuarioAtual) carregarEstruturas();
-});
-window.addEventListener('offline', () => {
-  atualizarEstadoConexao();
-  if (usuarioAtual) carregarEstruturas();
-});
+iniciar();
 
-iniciar().catch(error => {
-  console.error('Erro ao iniciar aplicativo:', error);
-  mensagem(
-    'loginMsg',
-    'Erro ao iniciar: ' + (error.message || 'Falha de conexão.'),
-    true
-  );
-  mostrarLogin();
-});
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(error => {
+      console.error('Erro no Service Worker:', error);
+    });
+  });
+}
