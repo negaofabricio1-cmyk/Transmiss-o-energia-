@@ -1722,7 +1722,8 @@ async function salvarInspecao(evento) {
       .update({
         data_inspecao: dataInspecao,
         servico,
-        observacao
+        observacao,
+        responsavel
       })
       .eq('id', inspecaoId);
 
@@ -1843,6 +1844,7 @@ async function carregarInspecoes() {
         servico,
         observacao,
         usuario_email,
+        responsavel,
         created_at,
         itens_inspecao (
           id,
@@ -1888,7 +1890,7 @@ async function carregarInspecoes() {
 
     const responsavel = criarElemento(
       'p',
-      `Responsável/usuário: ${inspecao.usuario_email || 'Não informado'}`
+      `Responsável: ${inspecao.responsavel || inspecao.usuario_email || 'Não informado'}`
     );
 
     const observacao = criarElemento(
@@ -1926,8 +1928,45 @@ async function carregarInspecoes() {
     excluir.type = 'button';
     excluir.addEventListener('click', () => excluirInspecao(inspecao));
 
-    card.append(editar, excluir);
+    const fotos = document.createElement('div');
+    card.append(fotos, editar, excluir);
     area.appendChild(card);
+    mostrarFotosInspecao(inspecao.id, fotos);
+  }
+}
+
+async function mostrarFotosInspecao(inspecaoId, area) {
+  if (!(await verificarConexaoServidor())) {
+    area.textContent = 'Fotos da inspeção disponíveis com internet.';
+    return;
+  }
+
+  const { data, error } = await supabase
+    .from('fotos_inspecoes')
+    .select('categoria,nome_arquivo,caminho_arquivo')
+    .eq('inspecao_id', inspecaoId);
+
+  if (error) {
+    area.textContent = `Erro ao carregar fotos: ${error.message}`;
+    return;
+  }
+
+  for (const foto of data || []) {
+    const { data: link, error: erroLink } = await supabase.storage
+      .from(BUCKET)
+      .createSignedUrl(foto.caminho_arquivo, 3600);
+
+    if (erroLink) continue;
+
+    const bloco = criarElemento('div', undefined, 'photo-item');
+    const imagem = document.createElement('img');
+    imagem.src = link.signedUrl;
+    imagem.alt = foto.nome_arquivo || 'Fotografia da inspeção';
+    imagem.loading = 'lazy';
+    imagem.style.maxWidth = '100%';
+
+    bloco.append(imagem, criarElemento('p', foto.categoria || ''));
+    area.appendChild(bloco);
   }
 }
 
@@ -1942,6 +1981,10 @@ function editarInspecao(inspecao) {
 
   if ($('inspectionDate')) {
     $('inspectionDate').value = inspecao.data_inspecao || '';
+  }
+
+  if ($('inspectionResponsible')) {
+    $('inspectionResponsible').value = inspecao.responsavel || '';
   }
 
   if ($('inspectionServices')) {
@@ -2202,6 +2245,7 @@ async function enviarRegistro(r) {
       data_inspecao: r.data_inspecao,
       servico: r.servico,
       observacao: r.observacao,
+      responsavel: r.responsavel,
       usuario_email: r.usuario_email
     }).select('id').single()).id;
 
@@ -2322,6 +2366,24 @@ async function sincronizarAgora() {
     if (sincronizacaoConcluida) {
       atualizarInformacoesConfiguracoes();
     }
+  }
+}
+
+async function sincronizarAutomaticamente() {
+  if (!administrador()) return;
+
+  try {
+    if (!(await verificarConexaoServidor(true))) return;
+    if (!(await buscarPendentes()).length) return;
+
+    await sincronizarAgora();
+
+    if (estruturaAtual) {
+      await carregarFotografias();
+      await carregarInspecoes();
+    }
+  } catch (erro) {
+    console.warn('Falha na sincronização automática:', erro);
   }
 }
 
@@ -2672,6 +2734,7 @@ async function iniciarAplicacao() {
   await atualizarPainelSincronizacao();
   await atualizarInformacoesConfiguracoes();
   atualizarDataUltimaSincronizacao();
+  await sincronizarAutomaticamente();
 }
 
 /* =====================================================
@@ -2723,6 +2786,7 @@ window.addEventListener('online', async () => {
 
   await atualizarPainelSincronizacao();
   await atualizarInformacoesConfiguracoes();
+  await sincronizarAutomaticamente();
 });
 
 window.addEventListener('offline', async () => {
