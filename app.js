@@ -97,6 +97,8 @@ function mostrarAplicativo(usuario) {
 
   
 
+/* LOGIN */
+
 $('loginBtn').addEventListener('click', async () => {
   const email = $('email').value.trim();
   const password = $('password').value;
@@ -108,7 +110,7 @@ $('loginBtn').addEventListener('click', async () => {
   }
 
   botao.disabled = true;
-  mensagem('loginMsg', 'Entrando...');
+  mensagem('loginMsg', 'Conectando ao Supabase...');
 
   try {
     const { data, error } = await supabase.auth.signInWithPassword({
@@ -121,11 +123,17 @@ $('loginBtn').addEventListener('click', async () => {
       return;
     }
 
+    if (!data?.user) {
+      mensagem('loginMsg', 'Usuário não retornado pelo servidor.', true);
+      return;
+    }
+
     mostrarAplicativo(data.user);
+    mensagem('loginMsg', '');
     await carregarEstruturas();
 
   } catch (error) {
-    console.error('Falha no login:', error);
+    console.error('Erro no login:', error);
     mensagem(
       'loginMsg',
       'Falha de conexão: ' +
