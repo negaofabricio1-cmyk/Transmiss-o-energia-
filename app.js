@@ -1666,6 +1666,17 @@ registrarEvento('uploadPhotoBtn', 'click', async () => {
 
 /* INICIALIZAÇÃO */
 
+// Recupera o usuário salvo no aparelho (para uso sem internet).
+function usuarioSalvo() {
+  try {
+    const ref = new URL(SUPABASE_URL).hostname.split('.')[0];
+    const salvo = localStorage.getItem(`sb-${ref}-auth-token`);
+    return JSON.parse(salvo)?.user || null;
+  } catch {
+    return null;
+  }
+}
+
 async function iniciar() {
   try {
     criarCamposCategorias();
@@ -1673,24 +1684,27 @@ async function iniciar() {
 
     const { data, error } = await supabase.auth.getSession();
 
-    if (error) throw error;
+    const usuario = data.session?.user ||
+      (error?.name === 'AuthRetryableFetchError' ? usuarioSalvo() : null);
 
-    if (data.session?.user) {
-      mostrarAplicativo(data.session.user);
+    if (usuario) {
+      mostrarAplicativo(usuario);
       await carregarEstruturas();
+    } else if (error) {
+      throw error;
     } else {
       mostrarLogin();
     }
   } catch (error) {
     console.error('Erro ao iniciar o aplicativo:', error);
 
+    mostrarLogin();
+
     mensagem(
       'loginMsg',
       'Erro ao iniciar o aplicativo: ' + error.message,
       true
     );
-
-    mostrarLogin();
   }
 }
 
