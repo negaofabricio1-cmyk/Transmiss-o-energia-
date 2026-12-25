@@ -1398,7 +1398,26 @@ async function enviarFotografias() {
   }
 
   if (!(await verificarConexaoServidor(true))) {
-    mensagem('photoMsg', 'Sem conexão com o servidor.', true);
+    try {
+      for (const arquivo of arquivos) {
+        await salvarPendente({
+          localId: crypto.randomUUID(),
+          tipo: 'foto',
+          estrutura_id: estruturaAtual.id,
+          arquivo
+        });
+      }
+    } catch (erro) {
+      mensagem('photoMsg', `Não foi possível salvar no aparelho: ${erro.message}`, true);
+      return;
+    }
+
+    $('photoInput').value = '';
+    mensagem(
+      'photoMsg',
+      'Fotografias salvas neste aparelho. Com internet, toque em Sincronizar agora no menu.'
+    );
+    await atualizarPainelSincronizacao();
     return;
   }
 
@@ -2055,7 +2074,7 @@ function criarPainelSincronizacao() {
   const contador = criarElemento('strong', '0');
   contador.id = 'pendingCount';
 
-  const rotulo = criarElemento('span', ' inspeções pendentes');
+  const rotulo = criarElemento('span', ' itens pendentes');
 
   contadorArea.append(contador, rotulo);
 
@@ -2131,7 +2150,7 @@ async function atualizarPainelSincronizacao() {
     atualizarDataUltimaSincronizacao();
 
     if (!pendentes.length) {
-      mensagem('syncMsg', 'Nenhuma inspeção pendente.');
+      mensagem('syncMsg', 'Nenhum item pendente.');
     }
 
   } catch (erro) {
@@ -2150,6 +2169,32 @@ async function enviarRegistro(r) {
     if (error) throw error;
     return data;
   };
+
+  if (r.tipo === 'foto') {
+    const caminho = `${r.estrutura_id}/${r.localId}-${r.arquivo.name}`;
+
+    const { error } = await supabase.storage
+      .from(BUCKET)
+      .upload(caminho, r.arquivo);
+
+    // o arquivo pode já ter subido numa tentativa anterior
+    if (error && !/already exists|duplicate/i.test(error.message)) throw error;
+
+    const existentes = ok(await supabase
+      .from('fotos_estruturas')
+      .select('id')
+      .eq('caminho_arquivo', caminho));
+
+    if (!existentes.length) {
+      ok(await supabase.from('fotos_estruturas').insert({
+        estrutura_id: r.estrutura_id,
+        nome_arquivo: r.arquivo.name,
+        caminho_arquivo: caminho
+      }));
+    }
+
+    return;
+  }
 
   if (!r.remoteId) {
     r.remoteId = ok(await supabase.from('inspecoes').insert({
@@ -2220,7 +2265,7 @@ async function sincronizarAgora() {
 
       mensagem(
         'syncMsg',
-        'Sincronização concluída. Não havia inspeções pendentes.'
+        'Sincronização concluída. Não havia itens pendentes.'
       );
 
       sincronizacaoConcluida = true;
@@ -2229,7 +2274,7 @@ async function sincronizarAgora() {
 
     mensagem(
       'syncMsg',
-      `Enviando ${pendentes.length} inspeção(ões)...`
+      `Enviando ${pendentes.length} item(ns)...`
     );
 
     let enviadas = 0;
@@ -2246,13 +2291,13 @@ async function sincronizarAgora() {
 
       mensagem(
         'syncMsg',
-        `${enviadas} inspeção(ões) sincronizada(s) com sucesso.`
+        `${enviadas} item(ns) sincronizado(s) com sucesso.`
       );
 
     } else if (enviadas > 0) {
       mensagem(
         'syncMsg',
-        `${enviadas} inspeção(ões) foram sincronizadas. Algumas continuam pendentes.`,
+        `${enviadas} item(ns) sincronizado(s). Alguns continuam pendentes.`,
         true
       );
     }
@@ -2447,7 +2492,7 @@ async function atualizarInformacoesConfiguracoes() {
 
     if ($('settingsPending')) {
       $('settingsPending').textContent =
-        `Inspeções aguardando envio: ${pendentes.length}`;
+        `Itens aguardando envio: ${pendentes.length}`;
     }
   } catch {
     if ($('settingsPending')) {
