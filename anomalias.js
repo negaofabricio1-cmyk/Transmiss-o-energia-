@@ -513,6 +513,7 @@ async function atualizarSync(falha) {
 export async function iniciarAnomalias(supabase) {
   cliente = supabase;
   criarBotaoMapa();
+  criarBotaoPainel();
 
   // atualiza quando a tela é aberta e quando a conexão cai
   new MutationObserver(mudancas => {
@@ -669,4 +670,109 @@ async function abrirMapaGeral() {
   if (pontos.length) {
     mapa.fitBounds(pontos, { padding: [40, 40], maxZoom: 16 });
   }
+}
+
+/* ---------- painel de resumo ---------- */
+
+function criarBotaoPainel() {
+  const menu = document.getElementById('mainMenu');
+  if (!menu || document.getElementById('resumoBtn')) return;
+
+  const botao = el('button', '📊 Painel de resumo');
+  botao.type = 'button';
+  botao.id = 'resumoBtn';
+  botao.addEventListener('click', async () => {
+    menu.hidden = true;
+    try {
+      await abrirPainel();
+    } catch (erro) {
+      alert(`Painel: ${erro.message}`);
+    }
+  });
+  menu.appendChild(botao);
+}
+
+async function abrirPainel() {
+  if (document.getElementById('resumoGeral')) return;
+
+  const chave = 'anomalias-resumo';
+  let abertas = null;
+  let aviso = '';
+
+  if (navigator.onLine) {
+    const resposta = await cliente
+      .from('anomalias')
+      .select('gravidade,categoria,descricao,prazo,status,' +
+        'estruturas(numero)')
+      .neq('status', 'Resolvida');
+
+    if (!resposta.error) {
+      abertas = resposta.data;
+      try {
+        localStorage.setItem(chave, JSON.stringify(abertas));
+      } catch {}
+    }
+  }
+
+  if (!abertas) {
+    const salvo = localStorage.getItem(chave);
+    if (!salvo) throw new Error('abra o painel com internet uma vez');
+    abertas = JSON.parse(salvo);
+    aviso = 'Sem conexão: mostrando os últimos dados carregados.';
+  }
+
+  const naFila = (await pendentes()).length;
+  if (naFila) {
+    aviso += ` ${naFila} anomalia(s) aguardando envio não entram nos números.`;
+  }
+
+  // data de hoje no horário do aparelho (AAAA-MM-DD)
+  const hoje = new Date().toLocaleDateString('sv-SE');
+  const vencida = a => a.prazo && a.prazo < hoje;
+
+  const tela = el('div');
+  tela.id = 'resumoGeral';
+  const fundo = getComputedStyle(document.body);
+  tela.style.cssText = 'position:fixed;inset:0;z-index:10000;overflow:auto;' +
+    'padding:16px';
+  tela.style.background = fundo.backgroundColor;
+  tela.style.color = fundo.color;
+
+  const fechar = el('button', 'Fechar painel');
+  fechar.type = 'button';
+  fechar.addEventListener('click', () => tela.remove());
+
+  tela.append(fechar, el('h2', 'Resumo das anomalias'));
+  if (aviso) tela.appendChild(el('p', aviso.trim()));
+
+  tela.append(
+    el('h3', `Abertas: ${abertas.length}`),
+    el('h3', `Prazo vencido: ${abertas.filter(vencida).length}`)
+  );
+
+  for (const g of GRAVIDADES) {
+    const linha = el('p',
+      `● ${g}: ${abertas.filter(a => a.gravidade === g).length}`);
+    linha.style.color = CORES[g];
+    tela.appendChild(linha);
+  }
+
+  // vencidas primeiro, depois as mais graves e o prazo mais próximo
+  abertas.sort((a, b) =>
+    Boolean(vencida(b)) - Boolean(vencida(a)) ||
+    GRAVIDADES.indexOf(a.gravidade) - GRAVIDADES.indexOf(b.gravidade) ||
+    String(a.prazo || '9999').localeCompare(String(b.prazo || '9999')));
+
+  for (const a of abertas) {
+    const card = el('article', undefined, 'record');
+    card.append(
+      el('h3', `Estrutura ${a.estruturas?.numero ?? '?'}: ${a.gravidade}`),
+      el('p', `${a.categoria}: ${a.descricao}`),
+      el('p', `Prazo: ${data(a.prazo)}${vencida(a) ? ' (VENCIDO)' : ''}`),
+      el('p', `Situação: ${a.status}`)
+    );
+    tela.appendChild(card);
+  }
+
+  document.body.appendChild(tela);
 }
