@@ -3,6 +3,7 @@ const SITUACOES = ['Aberta', 'Em correção', 'Resolvida'];
 const BUCKET = 'fotos-estruturas';
 
 let ctx = null;
+let cliente = null;
 let sincronizando = null;
 
 function el(tag, texto, classe) {
@@ -43,7 +44,7 @@ const pendentes = () => fila('readonly', s => s.getAll());
 /* ---------- envio ---------- */
 
 async function enviar(item) {
-  const { supabase } = ctx;
+  const supabase = cliente;
   const { foto, estrutura_numero, ...registro } = item;
 
   if (foto) {
@@ -64,7 +65,7 @@ async function enviar(item) {
 }
 
 function sincronizar() {
-  if (!ctx || !navigator.onLine) return Promise.resolve();
+  if (!cliente || !navigator.onLine) return Promise.resolve();
 
   sincronizando ||= (async () => {
     try {
@@ -84,6 +85,7 @@ window.addEventListener('online', async () => {
   try {
     await sincronizar();
     if (ctx) await listar();
+    await atualizarSync();
   } catch (erro) {
     console.warn('Anomalias ainda pendentes:', erro);
   }
@@ -132,6 +134,7 @@ export async function mostrarAnomalias(supabase, estrutura, categorias) {
   form.append(botao, aviso);
   area.replaceChildren(el('h2', 'Anomalias'), form, lista);
 
+  cliente = supabase;
   ctx = { supabase, estrutura, lista, aviso };
 
   form.addEventListener('submit', async evento => {
@@ -269,4 +272,62 @@ async function listar() {
   lista.replaceChildren(
     ...(cartoes.length ? cartoes : [el('p', 'Nenhuma anomalia registrada.')])
   );
+}
+
+/* ---------- tela de Sincronização ---------- */
+
+async function atualizarSync(falha) {
+  const painel = document.getElementById('syncPanel');
+  if (!painel) return;
+
+  let caixa = document.getElementById('anomaliasSync');
+
+  if (!caixa) {
+    caixa = el('div');
+    caixa.id = 'anomaliasSync';
+
+    const texto = el('p');
+    const botao = el('button', 'Enviar anomalias');
+    botao.type = 'button';
+
+    botao.addEventListener('click', async () => {
+      botao.disabled = true;
+      try {
+        await sincronizar();
+        await atualizarSync();
+      } catch (erro) {
+        await atualizarSync(erro.message);
+      }
+    });
+
+    caixa.append(texto, botao);
+    painel.appendChild(caixa);
+  }
+
+  const total = (await pendentes()).length;
+  const [texto, botao] = caixa.children;
+
+  texto.textContent = `Anomalias pendentes: ${total}` +
+    (falha ? `. Erro no envio: ${falha}` : '');
+  botao.disabled = !total || !navigator.onLine;
+}
+
+export async function iniciarAnomalias(supabase) {
+  cliente = supabase;
+
+  // atualiza quando a tela é aberta e quando a conexão cai
+  new MutationObserver(mudancas => {
+    if (mudancas.some(m => m.target.id === 'syncPanel' && !m.target.hidden)) {
+      atualizarSync();
+    }
+  }).observe(document.body, { subtree: true, attributeFilter: ['hidden'] });
+
+  window.addEventListener('offline', () => atualizarSync());
+
+  try {
+    await sincronizar();
+    await atualizarSync();
+  } catch (erro) {
+    await atualizarSync(erro.message);
+  }
 }
