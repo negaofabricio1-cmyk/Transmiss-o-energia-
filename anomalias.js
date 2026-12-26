@@ -512,6 +512,7 @@ async function atualizarSync(falha) {
 
 export async function iniciarAnomalias(supabase) {
   cliente = supabase;
+  criarBotaoMapa();
 
   // atualiza quando a tela é aberta e quando a conexão cai
   new MutationObserver(mudancas => {
@@ -527,5 +528,145 @@ export async function iniciarAnomalias(supabase) {
     await atualizarSync();
   } catch (erro) {
     await atualizarSync(erro.message);
+  }
+}
+
+/* ---------- mapa ---------- */
+
+const CORES = {
+  'Crítica': '#d32f2f',
+  'Alta': '#f57c00',
+  'Média': '#fbc02d',
+  'Baixa': '#1976d2'
+};
+const SEM_PENDENCIA = '#2e7d32';
+const LEAFLET = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
+
+function carregarLeaflet() {
+  if (window.L) return Promise.resolve();
+
+  const css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = `${LEAFLET}leaflet.min.css`;
+
+  const carregar = no => new Promise((ok, falha) => {
+    no.onload = ok;
+    no.onerror = () => {
+      no.remove();
+      falha(new Error('não foi possível carregar o mapa'));
+    };
+    document.head.appendChild(no);
+  });
+
+  const script = document.createElement('script');
+  script.src = `${LEAFLET}leaflet.min.js`;
+
+  return Promise.all([carregar(css), carregar(script)]);
+}
+
+function criarBotaoMapa() {
+  const menu = document.getElementById('mainMenu');
+  if (!menu || document.getElementById('mapaBtn')) return;
+
+  const botao = el('button', '🗺️ Mapa das estruturas');
+  botao.type = 'button';
+  botao.id = 'mapaBtn';
+  botao.addEventListener('click', async () => {
+    menu.hidden = true;
+    try {
+      await abrirMapaGeral();
+    } catch (erro) {
+      alert(`Mapa: ${erro.message}`);
+    }
+  });
+  menu.appendChild(botao);
+}
+
+async function abrirMapaGeral() {
+  if (!navigator.onLine) throw new Error('o mapa exige internet');
+  if (document.getElementById('mapaGeral')) return;
+
+  await carregarLeaflet();
+
+  const [torres, abertas] = await Promise.all([
+    cliente.from('estruturas')
+      .select('id,numero,latitude,longitude,linhas_transmissao(nome)'),
+    cliente.from('anomalias')
+      .select('estrutura_id,gravidade')
+      .neq('status', 'Resolvida')
+  ]);
+  const erro = torres.error || abertas.error;
+  if (erro) throw erro;
+
+  const tela = el('div');
+  tela.id = 'mapaGeral';
+  tela.style.cssText = 'position:fixed;inset:0;z-index:10000;' +
+    'display:flex;flex-direction:column;background:#fff;color:#000';
+
+  const fechar = el('button', 'Fechar mapa');
+  fechar.type = 'button';
+
+  const legenda = el('div');
+  legenda.style.cssText = 'padding:6px;text-align:center;font-size:14px';
+  for (const [nome, cor] of
+    [...Object.entries(CORES), ['Sem pendência', SEM_PENDENCIA]]) {
+    const item = el('span', `● ${nome}  `);
+    item.style.color = cor;
+    legenda.appendChild(item);
+  }
+
+  const area = el('div');
+  area.style.flex = '1';
+  tela.append(fechar, legenda, area);
+  document.body.appendChild(tela);
+
+  const mapa = window.L.map(area).setView([-15, -50], 4);
+  window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap'
+  }).addTo(mapa);
+
+  fechar.addEventListener('click', () => {
+    mapa.remove();
+    tela.remove();
+  });
+
+  const pontos = [];
+
+  for (const t of torres.data) {
+    const lat = Number(t.latitude);
+    const lon = Number(t.longitude);
+    if (t.latitude === null || t.longitude === null ||
+        !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+
+    const dela = abertas.data.filter(a => a.estrutura_id === t.id);
+    const pior = GRAVIDADES.find(g => dela.some(a => a.gravidade === g));
+
+    const balao = el('div');
+    const rota = el('a', 'Traçar rota');
+    rota.href =
+      `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`;
+    rota.target = '_blank';
+    rota.rel = 'noopener';
+    balao.append(
+      el('strong', `Estrutura ${t.numero}`),
+      el('p', t.linhas_transmissao?.nome || 'Linha não informada'),
+      el('p', `Anomalias abertas: ${dela.length}`),
+      rota
+    );
+
+    window.L.circleMarker([lat, lon], {
+      radius: 11,
+      color: '#000',
+      weight: 1,
+      fillColor: CORES[pior] || SEM_PENDENCIA,
+      fillOpacity: 0.95
+    }).bindPopup(balao).addTo(mapa);
+
+    pontos.push([lat, lon]);
+  }
+
+  if (pontos.length) {
+    mapa.fitBounds(pontos, { padding: [40, 40], maxZoom: 16 });
   }
 }
