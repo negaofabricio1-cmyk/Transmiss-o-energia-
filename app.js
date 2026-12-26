@@ -16,7 +16,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   }
 });
 
-const BUCKET = 'fotos-estruturas';iniciarAnomalias(supabase);
+const BUCKET = 'fotos-estruturas';
 const VERSAO_APP = '2.1.0';
 const CHAVE_ULTIMA_SINCRONIZACAO = 'transmissao-ultima-sincronizacao';
 const CHAVE_TEMA = 'transmissao-tema';
