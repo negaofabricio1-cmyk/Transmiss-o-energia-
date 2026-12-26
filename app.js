@@ -3,7 +3,7 @@ import {
   SUPABASE_URL,
   SUPABASE_PUBLISHABLE_KEY
 } from './config.js';
-import * as offlineDB from './offline-db.js';import { mostrarAnomalias } from './anomalias.js';
+import * as offlineDB from './offline-db.js';import { mostrarAnomalias, iniciarAnomalias } from './anomalias.js';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {
