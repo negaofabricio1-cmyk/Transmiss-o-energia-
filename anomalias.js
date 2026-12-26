@@ -250,6 +250,7 @@ async function listar() {
       });
 
       card.appendChild(situacao);
+      card.appendChild(await ordemServico(a));
 
       if (a.foto_caminho && navigator.onLine) {
         const { data } = await supabase.storage
@@ -272,6 +273,88 @@ async function listar() {
   lista.replaceChildren(
     ...(cartoes.length ? cartoes : [el('p', 'Nenhuma anomalia registrada.')])
   );
+}
+
+/* ---------- ordem de serviço ---------- */
+
+async function ordemServico(a) {
+  const { supabase } = ctx;
+  const bloco = el('details');
+  bloco.appendChild(el('summary',
+    a.responsavel ? `Ordem de serviço: ${a.responsavel}` : 'Abrir ordem de serviço'));
+
+  const form = document.createElement('form');
+  const responsavel = campo(form, 'Responsável', document.createElement('input'));
+  responsavel.required = true;
+  responsavel.value = a.responsavel || '';
+  const servico = campo(form, 'Serviço a executar', document.createElement('textarea'));
+  servico.value = a.servico || '';
+  const foto = campo(form, 'Foto depois do serviço', document.createElement('input'));
+  foto.type = 'file';
+  foto.accept = 'image/*';
+
+  const botao = el('button', 'Salvar ordem de serviço');
+  const aviso = el('p', '', 'msg');
+  form.append(botao, aviso);
+  bloco.appendChild(form);
+
+  if (a.foto_depois_caminho && navigator.onLine) {
+    const { data } = await supabase.storage
+      .from(BUCKET)
+      .createSignedUrl(a.foto_depois_caminho, 3600);
+
+    if (data) {
+      const img = document.createElement('img');
+      img.src = data.signedUrl;
+      img.alt = 'Foto depois do serviço';
+      img.style.width = '100%';
+      bloco.append(el('p', 'Depois do serviço:'), img);
+    }
+  }
+
+  form.addEventListener('submit', async evento => {
+    evento.preventDefault();
+
+    if (!navigator.onLine) {
+      aviso.textContent = 'Salvar a ordem de serviço exige internet.';
+      return;
+    }
+
+    botao.disabled = true;
+
+    try {
+      const registro = {
+        responsavel: responsavel.value.trim(),
+        servico: servico.value.trim()
+      };
+      const arquivo = foto.files[0];
+
+      if (arquivo) {
+        const pasta =
+          `Estrutura ${limpar(ctx.estrutura.numero)}/` +
+          limpar(a.categoria).toUpperCase();
+        const caminho = `${pasta}/anomalia-${a.id}-depois-${Date.now()}`;
+        const { error } = await supabase.storage
+          .from(BUCKET)
+          .upload(caminho, arquivo, { contentType: arquivo.type });
+        if (error) throw error;
+        registro.foto_depois_caminho = caminho;
+      }
+
+      const { error } = await supabase
+        .from('anomalias')
+        .update(registro)
+        .eq('id', a.id);
+      if (error) throw error;
+
+      await listar();
+    } catch (erro) {
+      aviso.textContent = `Não foi possível salvar: ${erro.message}`;
+      botao.disabled = false;
+    }
+  });
+
+  return bloco;
 }
 
 /* ---------- tela de Sincronização ---------- */
@@ -301,7 +384,9 @@ async function atualizarSync(falha) {
     });
 
     caixa.append(texto, botao);
-    painel.appendChild(caixa);
+    const voltar = [...painel.querySelectorAll('button')]
+      .find(b => b.textContent === 'Voltar');
+    painel.insertBefore(caixa, voltar || null);
   }
 
   const total = (await pendentes()).length;
