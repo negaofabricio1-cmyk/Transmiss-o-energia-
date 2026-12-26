@@ -25,12 +25,31 @@ const $ = id => document.getElementById(id);
 
 const CATEGORIAS = [
   'Acesso',
-  'Aterramento',
   'Fundação',
+  'Aterramento',
   'Estrutura',
-  'Cabos',
-  'Acessórios'
+  'Vão',
+  'Cadeias de isoladores',
+  'Condutores',
+  'Acessórios',
+  'Cabo para-raios'
 ];
+
+// nomes de pasta sem acentos, aceitos pelo Storage
+function semAcentos(texto) {
+  return String(texto).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function pastaEstrutura(id, numero) {
+  const estrutura = estruturas.find(e => String(e.id) === String(id));
+  const nome = numero ?? estrutura?.numero ?? id;
+
+  return `estruturas/Estrutura ${semAcentos(nome).replace(/[\/\\]/g, '-')}`;
+}
+
+function pastaCategoria(id, categoria, numero) {
+  return `${pastaEstrutura(id, numero)}/${semAcentos(categoria).toUpperCase()}`;
+}
 
 let usuarioAtual = null;
 let estruturaAtual = null;
@@ -1316,37 +1335,6 @@ function usarGPS() {
    FOTOGRAFIAS
 ===================================================== */
 
-// move fotos antigas (8/..., 10/...) para estruturas/8/..., estruturas/10/...
-async function moverParaPastaEstruturas(foto) {
-  const antigo = foto.caminho_arquivo;
-
-  if (!antigo || antigo.startsWith('estruturas/')) return;
-
-  const novo = `estruturas/${antigo}`;
-  const arquivos = supabase.storage.from(BUCKET);
-
-  const { error } = await arquivos.move(antigo, novo);
-
-  if (error) {
-    console.warn('Não foi possível mover a foto:', error.message);
-    return;
-  }
-
-  const { data, error: erroRegistro } = await supabase
-    .from('fotos_estruturas')
-    .update({ caminho_arquivo: novo })
-    .eq('id', foto.id)
-    .select('id');
-
-  if (erroRegistro || !data?.length) {
-    // sem permissão para atualizar o registro: devolve o arquivo
-    await arquivos.move(novo, antigo);
-    return;
-  }
-
-  foto.caminho_arquivo = novo;
-}
-
 async function carregarFotografias() {
   if (!administrador() || !estruturaAtual) return;
 
@@ -1379,8 +1367,6 @@ async function carregarFotografias() {
   galeria.replaceChildren();
 
   for (const foto of data || []) {
-    await moverParaPastaEstruturas(foto);
-
     const { data: urlData, error: erroUrl } =
       await supabase.storage
         .from(BUCKET)
@@ -1447,6 +1433,7 @@ async function enviarFotografias() {
           localId: crypto.randomUUID(),
           tipo: 'foto',
           estrutura_id: estruturaAtual.id,
+          estrutura_numero: estruturaAtual.numero,
           arquivo
         });
       }
@@ -1468,7 +1455,7 @@ async function enviarFotografias() {
 
   for (const arquivo of arquivos) {
     const caminho =
-      `estruturas/${estruturaAtual.id}/${Date.now()}-${crypto.randomUUID()}-${arquivo.name}`;
+      `${pastaEstrutura(estruturaAtual.id)}/${Date.now()}-${crypto.randomUUID()}-${arquivo.name}`;
 
     const { error: erroUpload } =
       await supabase.storage
@@ -1709,6 +1696,7 @@ async function salvarInspecao(evento) {
       crypto.randomUUID(),
 
     estrutura_id: estruturaAtual.id,
+    estrutura_numero: estruturaAtual.numero,
     data_inspecao: dataInspecao,
     servico,
     observacao,
@@ -1820,7 +1808,7 @@ async function salvarInspecao(evento) {
 
     for (const arquivo of item.fotos) {
       const caminho =
-        `inspecoes/${inspecaoId}/${item.categoria}/${Date.now()}-${crypto.randomUUID()}-${arquivo.name}`;
+        `${pastaCategoria(estruturaAtual.id, item.categoria)}/${inspecaoId}-${crypto.randomUUID()}-${arquivo.name}`;
 
       const { error: erroUpload } = await supabase.storage
         .from(BUCKET)
@@ -2260,7 +2248,7 @@ async function enviarRegistro(r) {
   };
 
   if (r.tipo === 'foto') {
-    const caminho = `estruturas/${r.estrutura_id}/${r.localId}-${r.arquivo.name}`;
+    const caminho = `${pastaEstrutura(r.estrutura_id, r.estrutura_numero)}/${r.localId}-${r.arquivo.name}`;
 
     const { error } = await supabase.storage
       .from(BUCKET)
@@ -2312,7 +2300,7 @@ async function enviarRegistro(r) {
 
     for (const arquivo of item.fotos || []) {
       const caminho =
-        `inspecoes/${r.remoteId}/${item.categoria}/${crypto.randomUUID()}-${arquivo.name}`;
+        `${pastaCategoria(r.estrutura_id, item.categoria, r.estrutura_numero)}/${r.remoteId}-${crypto.randomUUID()}-${arquivo.name}`;
 
       ok(await supabase.storage.from(BUCKET).upload(caminho, arquivo));
       ok(await supabase.from('fotos_inspecoes').insert({
