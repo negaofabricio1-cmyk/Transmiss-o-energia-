@@ -939,9 +939,10 @@ function abrirFicha(estrutura) {
     $('inspectionHistory').textContent = '';
   }
 
-  if (administrador()) {
+    if (administrador()) {
     carregarFotografias();
     carregarInspecoes();
+    mostrarAnomalias(supabase, estrutura, CATEGORIAS);
   }
 }
 
