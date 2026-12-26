@@ -1974,7 +1974,7 @@ async function mostrarFotosInspecao(inspecaoId, area) {
 
   const { data, error } = await supabase
     .from('fotos_inspecoes')
-    .select('categoria,nome_arquivo,caminho_arquivo')
+    .select('id,categoria,nome_arquivo,caminho_arquivo')
     .eq('inspecao_id', inspecaoId);
 
   if (error) {
@@ -1999,9 +1999,80 @@ async function mostrarFotosInspecao(inspecaoId, area) {
     imagem.style.maxHeight = '320px';
     imagem.style.objectFit = 'contain';
 
-    bloco.append(imagem, criarElemento('p', foto.categoria || ''));
+    const trocar = criarElemento('button', 'Trocar foto', 'secondary');
+    trocar.type = 'button';
+    trocar.addEventListener('click', () => trocarFotoInspecao(foto));
+
+    const apagar = criarElemento('button', 'Excluir foto', 'danger');
+    apagar.type = 'button';
+    apagar.addEventListener('click', () => excluirFotoInspecao(foto));
+
+    bloco.append(imagem, criarElemento('p', foto.categoria || ''), trocar, apagar);
     area.appendChild(bloco);
   }
+}
+
+function trocarFotoInspecao(foto) {
+  if (!administrador()) return;
+
+  const seletor = document.createElement('input');
+  seletor.type = 'file';
+  seletor.accept = 'image/*';
+
+  seletor.addEventListener('change', async () => {
+    const arquivo = seletor.files?.[0];
+    if (!arquivo) return;
+
+    const pasta = foto.caminho_arquivo.split('/').slice(0, -1).join('/');
+    const novo = `${pasta}/${crypto.randomUUID()}-${arquivo.name}`;
+    const arquivos = supabase.storage.from(BUCKET);
+
+    mensagem('inspectionMsg', 'Trocando fotografia...');
+
+    const { error: erroEnvio } = await arquivos.upload(novo, arquivo);
+
+    if (erroEnvio) {
+      mensagem('inspectionMsg', erroEnvio.message, true);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('fotos_inspecoes')
+      .update({ caminho_arquivo: novo, nome_arquivo: arquivo.name })
+      .eq('id', foto.id)
+      .select('id');
+
+    if (error || !data?.length) {
+      await arquivos.remove([novo]);
+      mensagem('inspectionMsg', error?.message || 'Sem permissão para trocar a foto.', true);
+      return;
+    }
+
+    await arquivos.remove([foto.caminho_arquivo]);
+    mensagem('inspectionMsg', 'Fotografia trocada.');
+    await carregarInspecoes();
+  });
+
+  seletor.click();
+}
+
+async function excluirFotoInspecao(foto) {
+  if (!administrador() || !confirm('Excluir esta fotografia da inspeção?')) return;
+
+  const { data, error } = await supabase
+    .from('fotos_inspecoes')
+    .delete()
+    .eq('id', foto.id)
+    .select('id');
+
+  if (error || !data?.length) {
+    mensagem('inspectionMsg', error?.message || 'Sem permissão para excluir a foto.', true);
+    return;
+  }
+
+  await supabase.storage.from(BUCKET).remove([foto.caminho_arquivo]);
+  mensagem('inspectionMsg', 'Fotografia excluída.');
+  await carregarInspecoes();
 }
 
 function editarInspecao(inspecao) {
