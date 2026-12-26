@@ -132,7 +132,19 @@ export async function mostrarAnomalias(supabase, estrutura, categorias) {
   const aviso = el('p', '', 'msg');
   const lista = el('div');
   form.append(botao, aviso);
-  area.replaceChildren(el('h2', 'Anomalias'), form, lista);
+  const relatorio = el('button', 'Gerar relatório (PDF)', 'secondary');
+  relatorio.type = 'button';
+  relatorio.addEventListener('click', async () => {
+    relatorio.disabled = true;
+    try {
+      await gerarRelatorio();
+    } catch (erro) {
+      aviso.textContent = `Não foi possível gerar: ${erro.message}`;
+    } finally {
+      relatorio.disabled = false;
+    }
+  });
+  area.replaceChildren(el('h2', 'Anomalias'), form, relatorio, lista);
 
   cliente = supabase;
   ctx = { supabase, estrutura, lista, aviso };
@@ -355,6 +367,107 @@ async function ordemServico(a) {
   });
 
   return bloco;
+}
+
+/* ---------- relatório ---------- */
+
+const data = d => d ? d.slice(0, 10).split('-').reverse().join('/') : 'sem prazo';
+
+async function gerarRelatorio() {
+  const { supabase, estrutura, aviso } = ctx;
+
+  if (!navigator.onLine) throw new Error('o relatório exige internet');
+  aviso.textContent = 'Preparando relatório...';
+
+  const resposta = await supabase
+    .from('anomalias')
+    .select('*')
+    .eq('estrutura_id', estrutura.id)
+    .order('criado_em');
+  if (resposta.error) throw resposta.error;
+
+  if (!document.getElementById('estiloRelatorio')) {
+    const estilo = el('style', `
+      #relatorio { display: none; }
+      @media print {
+        body > *:not(#relatorio) { display: none !important; }
+        html, body { background: #fff !important; }
+        #relatorio { display: block; font-family: sans-serif; }
+        #relatorio * { color: #000 !important; }
+        #relatorio article { border-top: 1px solid #999; }
+        #relatorio figure { display: inline-block; width: 46%; margin: 1%;
+          vertical-align: top; break-inside: avoid; }
+        #relatorio img { width: 100%; max-height: 260px; object-fit: contain; }
+      }`);
+    estilo.id = 'estiloRelatorio';
+    document.head.appendChild(estilo);
+  }
+
+  document.getElementById('relatorio')?.remove();
+  const folha = el('div');
+  folha.id = 'relatorio';
+
+  const linha = estrutura.linhas_transmissao;
+  folha.append(
+    el('h1', `Relatório da estrutura ${estrutura.numero}`),
+    el('p', `Linha: ${linha?.nome || 'Não informada'}`),
+    el('p', `Tensão: ${linha?.tensao_kv ? `${linha.tensao_kv} kV` : 'Não informada'}`),
+    el('p', `Tipo: ${estrutura.tipo || 'Não informado'}`),
+    el('p', `Coordenadas: ${estrutura.latitude}, ${estrutura.longitude}`),
+    el('p', `Emitido em: ${new Date().toLocaleString('pt-BR')}`),
+    el('p', `Total de anomalias: ${resposta.data.length}`)
+  );
+
+  const naFila = (await pendentes())
+    .filter(p => String(p.estrutura_id) === String(estrutura.id)).length;
+  if (naFila) {
+    folha.appendChild(el('p',
+      `Atenção: ${naFila} anomalia(s) ainda não enviada(s) ficaram de fora.`));
+  }
+
+  for (const a of resposta.data) {
+    const card = el('article');
+    card.append(
+      el('h3', `${a.gravidade}: ${a.categoria} (${a.status})`),
+      el('p', a.descricao),
+      el('p', `Prazo: ${data(a.prazo)}`)
+    );
+    if (a.responsavel) {
+      card.append(
+        el('p', `Responsável: ${a.responsavel}`),
+        el('p', `Serviço: ${a.servico || 'Não informado'}`)
+      );
+    }
+
+    for (const [titulo, caminho] of [
+      ['Antes', a.foto_caminho],
+      ['Depois', a.foto_depois_caminho]
+    ]) {
+      if (!caminho) continue;
+      const figura = el('figure');
+      const link = await supabase.storage
+        .from(BUCKET)
+        .createSignedUrl(caminho, 3600);
+
+      if (link.data) {
+        const img = document.createElement('img');
+        img.src = link.data.signedUrl;
+        figura.appendChild(img);
+      }
+      figura.appendChild(el('figcaption',
+        link.data ? titulo : `${titulo}: foto indisponível`));
+      card.appendChild(figura);
+    }
+    folha.appendChild(card);
+  }
+
+  document.body.appendChild(folha);
+  await Promise.all(
+    [...folha.querySelectorAll('img')].map(i => i.decode().catch(() => {}))
+  );
+
+  aviso.textContent = 'Na tela que abrir, escolha "Salvar como PDF".';
+  window.print();
 }
 
 /* ---------- tela de Sincronização ---------- */
