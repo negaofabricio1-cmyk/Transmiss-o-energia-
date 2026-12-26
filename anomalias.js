@@ -1,0 +1,272 @@
+const GRAVIDADES = ['Crítica', 'Alta', 'Média', 'Baixa'];
+const SITUACOES = ['Aberta', 'Em correção', 'Resolvida'];
+const BUCKET = 'fotos-estruturas';
+
+let ctx = null;
+let sincronizando = null;
+
+function el(tag, texto, classe) {
+  const e = document.createElement(tag);
+  if (texto !== undefined) e.textContent = texto;
+  if (classe) e.className = classe;
+  return e;
+}
+
+const limpar = t => String(t)
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[\/\\]/g, '-');
+
+/* ---------- fila local ---------- */
+
+function banco() {
+  return new Promise((ok, falha) => {
+    const req = indexedDB.open('transmissao-anomalias', 1);
+    req.onupgradeneeded = () =>
+      req.result.createObjectStore('fila', { keyPath: 'id' });
+    req.onsuccess = () => ok(req.result);
+    req.onerror = () => falha(req.error);
+  });
+}
+
+async function fila(modo, acao) {
+  const db = await banco();
+  return new Promise((ok, falha) => {
+    const tx = db.transaction('fila', modo);
+    const req = acao(tx.objectStore('fila'));
+    tx.oncomplete = () => { db.close(); ok(req.result); };
+    tx.onerror = tx.onabort = () => { db.close(); falha(tx.error); };
+  });
+}
+
+const pendentes = () => fila('readonly', s => s.getAll());
+
+/* ---------- envio ---------- */
+
+async function enviar(item) {
+  const { supabase } = ctx;
+  const { foto, estrutura_numero, ...registro } = item;
+
+  if (foto) {
+    const caminho =
+      `Estrutura ${limpar(estrutura_numero)}/` +
+      `${limpar(item.categoria).toUpperCase()}/anomalia-${item.id}`;
+
+    const { error } = await supabase.storage
+      .from(BUCKET)
+      .upload(caminho, foto, { contentType: foto.type });
+
+    if (error && !/already exists|duplicate/i.test(error.message)) throw error;
+    registro.foto_caminho = caminho;
+  }
+
+  const { error } = await supabase.from('anomalias').upsert(registro);
+  if (error) throw error;
+}
+
+function sincronizar() {
+  if (!ctx || !navigator.onLine) return Promise.resolve();
+
+  sincronizando ||= (async () => {
+    try {
+      for (const item of await pendentes()) {
+        await enviar(item);
+        await fila('readwrite', s => s.delete(item.id));
+      }
+    } finally {
+      sincronizando = null;
+    }
+  })();
+
+  return sincronizando;
+}
+
+window.addEventListener('online', async () => {
+  try {
+    await sincronizar();
+    if (ctx) await listar();
+  } catch (erro) {
+    console.warn('Anomalias ainda pendentes:', erro);
+  }
+});
+
+/* ---------- tela ---------- */
+
+function campo(form, rotulo, controle) {
+  const label = el('label', rotulo);
+  label.appendChild(controle);
+  form.appendChild(label);
+  return controle;
+}
+
+function seletor(opcoes) {
+  const s = document.createElement('select');
+  s.required = true;
+  s.add(new Option('Selecione', ''));
+  opcoes.forEach(o => s.add(new Option(o, o)));
+  return s;
+}
+
+export async function mostrarAnomalias(supabase, estrutura, categorias) {
+  let area = document.getElementById('anomaliasArea');
+
+  if (!area) {
+    area = el('section');
+    area.id = 'anomaliasArea';
+    document.getElementById('detailPanel').appendChild(area);
+  }
+
+  const form = document.createElement('form');
+  const categoria = campo(form, 'Categoria', seletor(categorias));
+  const gravidade = campo(form, 'Gravidade', seletor(GRAVIDADES));
+  const descricao = campo(form, 'Descrição', document.createElement('textarea'));
+  descricao.required = true;
+  const prazo = campo(form, 'Prazo para correção', document.createElement('input'));
+  prazo.type = 'date';
+  const foto = campo(form, 'Foto', document.createElement('input'));
+  foto.type = 'file';
+  foto.accept = 'image/*';
+
+  const botao = el('button', 'Salvar anomalia');
+  const aviso = el('p', '', 'msg');
+  const lista = el('div');
+  form.append(botao, aviso);
+  area.replaceChildren(el('h2', 'Anomalias'), form, lista);
+
+  ctx = { supabase, estrutura, lista, aviso };
+
+  form.addEventListener('submit', async evento => {
+    evento.preventDefault();
+    botao.disabled = true;
+
+    try {
+      const id = crypto.randomUUID();
+
+      await fila('readwrite', s => s.put({
+        id,
+        estrutura_id: estrutura.id,
+        estrutura_numero: estrutura.numero,
+        categoria: categoria.value,
+        gravidade: gravidade.value,
+        descricao: descricao.value.trim(),
+        prazo: prazo.value || null,
+        criado_em: new Date().toISOString(),
+        foto: foto.files[0] || null
+      }));
+
+      form.reset();
+
+      try {
+        await sincronizar();
+      } catch (erro) {
+        console.warn('Envio adiado:', erro);
+      }
+
+      const ficou = (await pendentes()).some(p => p.id === id);
+      aviso.textContent = ficou
+        ? 'Anomalia salva no aparelho. Aguardando envio.'
+        : 'Anomalia salva e enviada.';
+
+      await listar();
+    } catch (erro) {
+      aviso.textContent = `Não foi possível salvar: ${erro.message}`;
+    } finally {
+      botao.disabled = false;
+    }
+  });
+
+  try {
+    await sincronizar();
+  } catch (erro) {
+    aviso.textContent = `Há anomalias sem enviar: ${erro.message}`;
+  }
+
+  await listar();
+}
+
+async function listar() {
+  const { supabase, estrutura, lista, aviso } = ctx;
+  const chave = `anomalias-${estrutura.id}`;
+  let dados = [];
+
+  try {
+    dados = JSON.parse(localStorage.getItem(chave) || '[]');
+  } catch {}
+
+  if (navigator.onLine) {
+    const resposta = await supabase
+      .from('anomalias')
+      .select('*')
+      .eq('estrutura_id', estrutura.id);
+
+    if (!resposta.error) {
+      dados = resposta.data;
+      try {
+        localStorage.setItem(chave, JSON.stringify(dados));
+      } catch {}
+    }
+  }
+
+  const locais = (await pendentes())
+    .filter(p => String(p.estrutura_id) === String(estrutura.id))
+    .map(p => ({ ...p, pendente: true, status: 'Aberta' }));
+
+  const peso = a =>
+    (a.status === 'Resolvida' ? 10 : 0) + GRAVIDADES.indexOf(a.gravidade);
+  const todas = [...locais, ...dados].sort((a, b) => peso(a) - peso(b));
+
+  const cartoes = [];
+
+  for (const a of todas) {
+    const card = el('article', undefined, 'record');
+    const prazo = a.prazo
+      ? a.prazo.split('-').reverse().join('/')
+      : 'sem prazo';
+
+    card.append(
+      el('h3', `${a.gravidade}: ${a.categoria}`),
+      el('p', a.descricao),
+      el('p', `Prazo: ${prazo}`)
+    );
+
+    if (a.pendente) {
+      card.appendChild(el('p', 'Aguardando envio'));
+    } else {
+      const situacao = seletor(SITUACOES);
+      situacao.value = a.status;
+
+      situacao.addEventListener('change', async () => {
+        const { error } = await supabase
+          .from('anomalias')
+          .update({ status: situacao.value })
+          .eq('id', a.id);
+
+        if (error || !situacao.value) {
+          aviso.textContent = 'Mudar a situação exige internet.';
+        }
+        await listar();
+      });
+
+      card.appendChild(situacao);
+
+      if (a.foto_caminho && navigator.onLine) {
+        const { data } = await supabase.storage
+          .from(BUCKET)
+          .createSignedUrl(a.foto_caminho, 3600);
+
+        if (data) {
+          const img = document.createElement('img');
+          img.src = data.signedUrl;
+          img.alt = `Foto: ${a.descricao}`;
+          img.style.width = '100%';
+          card.appendChild(img);
+        }
+      }
+    }
+
+    cartoes.push(card);
+  }
+
+  lista.replaceChildren(
+    ...(cartoes.length ? cartoes : [el('p', 'Nenhuma anomalia registrada.')])
+  );
+}
