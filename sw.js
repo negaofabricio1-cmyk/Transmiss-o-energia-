@@ -1,5 +1,4 @@
-
-const CACHE_NAME = 'transmissao-energia-v7';
+const CACHE_NAME = 'transmissao-energia-v8';
 const CDN_CACHE = 'transmissao-energia-cdn-v1';
 
 const APP_FILES = [
@@ -7,6 +6,7 @@ const APP_FILES = [
   './index.html',
   './style.css',
   './app.js',
+  './anomalias.js',
   './offline-db.js',
   './config.js',
   './manifest.webmanifest',
