@@ -30,7 +30,7 @@ const CATEGORIAS = [
   'Estrutura',
   'Vão',
   'Cadeias de isoladores',
-  'Condutores',
+  'Cabo condutor',
   'Acessórios',
   'Cabo para-raios'
 ];
@@ -44,7 +44,7 @@ function pastaEstrutura(id, numero) {
   const estrutura = estruturas.find(e => String(e.id) === String(id));
   const nome = numero ?? estrutura?.numero ?? id;
 
-  return `estruturas/Estrutura ${semAcentos(nome).replace(/[\/\\]/g, '-')}`;
+  return `Estrutura ${semAcentos(nome).replace(/[\/\\]/g, '-')}`;
 }
 
 function pastaCategoria(id, categoria, numero) {
@@ -1455,7 +1455,7 @@ async function enviarFotografias() {
 
   for (const arquivo of arquivos) {
     const caminho =
-      `${pastaEstrutura(estruturaAtual.id)}/${Date.now()}-${crypto.randomUUID()}-${arquivo.name}`;
+      `${pastaEstrutura(estruturaAtual.id)}/GERAL/${Date.now()}-${crypto.randomUUID()}-${arquivo.name}`;
 
     const { error: erroUpload } =
       await supabase.storage
@@ -2172,11 +2172,16 @@ function criarPainelSincronizacao() {
   voltar.type = 'button';
   voltar.addEventListener('click', voltarParaCadastro);
 
+  const organizar = criarElemento('button', 'Organizar fotos', 'secondary');
+  organizar.type = 'button';
+  organizar.addEventListener('click', organizarFotos);
+
   painel.append(
     titulo,
     descricao,
     status,
     botao,
+    organizar,
     retorno,
     voltar
   );
@@ -2248,7 +2253,7 @@ async function enviarRegistro(r) {
   };
 
   if (r.tipo === 'foto') {
-    const caminho = `${pastaEstrutura(r.estrutura_id, r.estrutura_numero)}/${r.localId}-${r.arquivo.name}`;
+    const caminho = `${pastaEstrutura(r.estrutura_id, r.estrutura_numero)}/GERAL/${r.localId}-${r.arquivo.name}`;
 
     const { error } = await supabase.storage
       .from(BUCKET)
@@ -2311,6 +2316,87 @@ async function enviarRegistro(r) {
         caminho_arquivo: caminho
       }));
     }
+  }
+}
+
+// reorganiza as fotos antigas: Estrutura NNN / CATEGORIA / arquivo
+async function organizarFotos() {
+  if (!administrador()) return;
+
+  if (!(await verificarConexaoServidor(true)) || !estruturas.length) {
+    mensagem('syncMsg', 'Conecte-se e abra a lista de estruturas antes.', true);
+    return;
+  }
+
+  mensagem('syncMsg', 'Organizando fotos...');
+
+  let movidas = 0;
+  const falhas = [];
+  const arquivos = supabase.storage.from(BUCKET);
+
+  async function mover(tabela, foto, pasta) {
+    const antigo = foto.caminho_arquivo;
+    const novo = `${pasta}/${antigo.split('/').pop()}`;
+
+    if (antigo === novo) return;
+
+    const { error } = await arquivos.move(antigo, novo);
+
+    if (error) {
+      falhas.push(error.message);
+      return;
+    }
+
+    const { data, error: erroRegistro } = await supabase
+      .from(tabela)
+      .update({ caminho_arquivo: novo })
+      .eq('id', foto.id)
+      .select('id');
+
+    if (erroRegistro || !data?.length) {
+      await arquivos.move(novo, antigo);
+      falhas.push(erroRegistro?.message || `sem permissão em ${tabela}`);
+      return;
+    }
+
+    movidas++;
+  }
+
+  try {
+    const gerais = await supabase
+      .from('fotos_estruturas')
+      .select('id,estrutura_id,caminho_arquivo');
+    const inspecoes = await supabase.from('inspecoes').select('id,estrutura_id');
+    const detalhes = await supabase
+      .from('fotos_inspecoes')
+      .select('id,inspecao_id,categoria,caminho_arquivo');
+
+    const erro = gerais.error || inspecoes.error || detalhes.error;
+    if (erro) throw erro;
+
+    for (const foto of gerais.data) {
+      await mover('fotos_estruturas', foto, `${pastaEstrutura(foto.estrutura_id)}/GERAL`);
+    }
+
+    for (const foto of detalhes.data) {
+      const inspecao = inspecoes.data.find(i => i.id === foto.inspecao_id);
+      if (!inspecao) continue;
+
+      await mover(
+        'fotos_inspecoes',
+        foto,
+        pastaCategoria(inspecao.estrutura_id, foto.categoria || 'Geral')
+      );
+    }
+
+    mensagem(
+      'syncMsg',
+      `${movidas} foto(s) organizada(s).` +
+      (falhas.length ? ` ${falhas.length} falha(s): ${falhas[0]}` : ''),
+      falhas.length > 0
+    );
+  } catch (erro) {
+    mensagem('syncMsg', `Erro ao organizar: ${erro.message}`, true);
   }
 }
 
