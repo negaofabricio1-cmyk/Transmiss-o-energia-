@@ -1316,6 +1316,37 @@ function usarGPS() {
    FOTOGRAFIAS
 ===================================================== */
 
+// move fotos antigas (8/..., 10/...) para estruturas/8/..., estruturas/10/...
+async function moverParaPastaEstruturas(foto) {
+  const antigo = foto.caminho_arquivo;
+
+  if (!antigo || antigo.startsWith('estruturas/')) return;
+
+  const novo = `estruturas/${antigo}`;
+  const arquivos = supabase.storage.from(BUCKET);
+
+  const { error } = await arquivos.move(antigo, novo);
+
+  if (error) {
+    console.warn('Não foi possível mover a foto:', error.message);
+    return;
+  }
+
+  const { data, error: erroRegistro } = await supabase
+    .from('fotos_estruturas')
+    .update({ caminho_arquivo: novo })
+    .eq('id', foto.id)
+    .select('id');
+
+  if (erroRegistro || !data?.length) {
+    // sem permissão para atualizar o registro: devolve o arquivo
+    await arquivos.move(novo, antigo);
+    return;
+  }
+
+  foto.caminho_arquivo = novo;
+}
+
 async function carregarFotografias() {
   if (!administrador() || !estruturaAtual) return;
 
@@ -1348,6 +1379,8 @@ async function carregarFotografias() {
   galeria.replaceChildren();
 
   for (const foto of data || []) {
+    await moverParaPastaEstruturas(foto);
+
     const { data: urlData, error: erroUrl } =
       await supabase.storage
         .from(BUCKET)
@@ -1435,7 +1468,7 @@ async function enviarFotografias() {
 
   for (const arquivo of arquivos) {
     const caminho =
-      `${estruturaAtual.id}/${Date.now()}-${crypto.randomUUID()}-${arquivo.name}`;
+      `estruturas/${estruturaAtual.id}/${Date.now()}-${crypto.randomUUID()}-${arquivo.name}`;
 
     const { error: erroUpload } =
       await supabase.storage
@@ -2227,7 +2260,7 @@ async function enviarRegistro(r) {
   };
 
   if (r.tipo === 'foto') {
-    const caminho = `${r.estrutura_id}/${r.localId}-${r.arquivo.name}`;
+    const caminho = `estruturas/${r.estrutura_id}/${r.localId}-${r.arquivo.name}`;
 
     const { error } = await supabase.storage
       .from(BUCKET)
