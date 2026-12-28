@@ -211,6 +211,13 @@ async function verificarConexaoServidor(forcar = false) {
 
       servidorDisponivelCache = resposta.ok;
 
+      // sem sessão válida, não consultar o banco: viria vazio
+      // e apagaria a cópia salva no aparelho
+      if (servidorDisponivelCache && usuarioAtual) {
+        const { data } = await supabase.auth.getSession();
+        servidorDisponivelCache = Boolean(data.session);
+      }
+
     } catch (erro) {
       console.warn('Falha ao verificar conexão com Supabase:', erro);
       servidorDisponivelCache = false;
@@ -2909,6 +2916,28 @@ function atualizarPerfil() {
    INICIALIZAÇÃO
 ===================================================== */
 
+// usuário do último login, guardado pelo Supabase neste aparelho.
+// Se o servidor recusar a sessão, o Supabase apaga esse registro.
+function usuarioSalvo() {
+  try {
+    const projeto = new URL(SUPABASE_URL).hostname.split('.')[0];
+    const sessao = JSON.parse(
+      localStorage.getItem(`sb-${projeto}-auth-token`)
+    );
+
+    return sessao?.user || null;
+  } catch {
+    return null;
+  }
+}
+
+supabase.auth.onAuthStateChange(evento => {
+  if (evento === 'SIGNED_OUT') {
+    usuarioAtual = null;
+    mostrarLogin();
+  }
+});
+
 async function iniciarAplicacao() {
   configurarMenu();
 
@@ -2924,31 +2953,29 @@ async function iniciarAplicacao() {
 
   configurarTema();
 
-  try {
-    const {
-      data: { session },
-      error
-    } = await supabase.auth.getSession();
+  let usuario = null;
 
-    if (error) throw error;
+  // sem sinal, a renovação da sessão demora ou falha: não esperar mais de 5 s
+  if (navigator.onLine) {
+    try {
+      const resposta = await Promise.race([
+        supabase.auth.getSession(),
+        new Promise(resolve => setTimeout(() => resolve(null), 5000))
+      ]);
 
-    if (session?.user) {
-      usuarioAtual = session.user;
-
-      mostrarAplicacao();
-
-      await carregarEstruturas();
-
-    } else {
-      mostrarLogin();
+      usuario = resposta?.data?.session?.user || null;
+    } catch (erro) {
+      console.warn('Não foi possível recuperar a sessão:', erro);
     }
+  }
 
-  } catch (erro) {
-    console.warn(
-      'Não foi possível recuperar a sessão:',
-      erro
-    );
+  usuario ||= usuarioSalvo();
 
+  if (usuario) {
+    usuarioAtual = usuario;
+    mostrarAplicacao();
+    await carregarEstruturas();
+  } else {
     mostrarLogin();
   }
 
